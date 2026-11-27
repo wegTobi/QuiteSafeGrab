@@ -3,6 +3,7 @@
 
 Haengt von keinem anderen Programmmodul ab; grab.py, ui.py und fw.py importieren von hier.
 """
+import ipaddress
 import re
 import sys
 import unicodedata
@@ -29,6 +30,53 @@ def safe_text(text):
     """Do not persist signed URLs; strip terminal control characters too."""
     text = re.sub(r'https?://[^\s<>"\']+', '[URL entfernt]', str(text))
     return ''.join(c for c in text if c in '\n\r\t' or unicodedata.category(c)[0] != 'C')
+
+
+# Kandidaten fuer Adressliterale: Hexziffern/Ziffern mit mindestens einem ':' oder '.', optional %Zone.
+# Ob es wirklich eine Adresse ist, entscheidet erst das ipaddress-Modul (Uhrzeiten, Versionen bleiben).
+_ADDR_CANDIDATE = re.compile(r'(?<![\w:.%])[0-9A-Fa-f]*[:.][0-9A-Fa-f:.]*(?:%[0-9A-Za-z_-]+)?(?![\w:%])')
+_ADDR_MARK = '\x00'
+_ADDR_SEP = r'(?:\s*(?:·|,|->|→)\s*)'
+
+
+def _is_ip(text):
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
+
+
+def _mark_address(m):
+    cand = m.group(0)
+    core = cand.rstrip('.')          # Satzende-Punkt gehoert nicht zur Adresse
+    tail = cand[len(core):]
+    if _is_ip(core):
+        return _ADDR_MARK + tail
+    host, sep, port = core.rpartition(':')   # IPv4 mit Port (1.2.3.4:53)
+    if sep and port.isdigit() and '.' in host and _is_ip(host):
+        return _ADDR_MARK + tail
+    return cand
+
+
+def strip_ip_literals(text):
+    """Entfernt IPv4- und IPv6-Adressliterale (auch gekuerzt, mit Zone oder Port) samt der dann
+    ueberzaehligen Trenner ' · ', ', ', '->'. Fuer alles, was auf die Platte geschrieben wird:
+    '185.159.157.10 · CH · Proton AG (Quelle x)' -> 'CH · Proton AG (Quelle x)'.
+    Hinweis: Eine vierteilige Versionsnummer wie 1.0.0.0 ist von einer IPv4-Adresse nicht zu
+    unterscheiden und wird ebenfalls entfernt (sicherer Fehler)."""
+    text = str(text).replace(_ADDR_MARK, '')
+    marked = _ADDR_CANDIDATE.sub(_mark_address, text)
+    if _ADDR_MARK not in marked:
+        return text
+    marked = re.sub(_ADDR_MARK + '(?:' + _ADDR_SEP + _ADDR_MARK + ')+', _ADDR_MARK, marked)   # Adresslisten
+    marked = re.sub(_ADDR_MARK + _ADDR_SEP, '', marked)
+    marked = re.sub(_ADDR_SEP + _ADDR_MARK, '', marked)
+    marked = marked.replace(_ADDR_MARK, '')
+    marked = re.sub(r'\(\s*\)|\[\s*\]', '', marked)
+    marked = re.sub(r'[ \t]{2,}', ' ', marked)
+    marked = re.sub(r'[ \t]+([,.;)])', r'\1', marked)
+    return marked.strip()
 
 
 # --- Maschinenlesbares Ereignisprotokoll fuer die Oberflaeche (ui.py): eine Zeile "@@QSGRAB {json}".

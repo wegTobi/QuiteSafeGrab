@@ -3,7 +3,9 @@ import contextlib
 import http.client
 import http.server
 import io
+import ipaddress
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +15,7 @@ import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common
 import grab as g
 import ui
 from helpers import RecordingNet, capture_events, make_state, write_config
@@ -531,6 +534,94 @@ class TestBrowserChoice(unittest.TestCase):
             g.load_config(write_config(self, lambda t: t.replace('ui_browser = "auto"', 'ui_browser = "firefox"')))
         # Aeltere config.toml ohne den Eintrag bleibt gueltig
         self.assertEqual(g.load_config(write_config(self, lambda t: t.replace('ui_browser = "auto"', '')))['ui_browser'], 'auto')
+
+
+def find_ip_literals(text):
+    """Alle per ipaddress bestaetigten IPv4-/IPv6-Literale im Text (unabhaengig vom Helfer)."""
+    found = []
+    for m in re.finditer(r'[0-9A-Fa-f:.%\w-]*[:.][0-9A-Fa-f:.%\w-]*', text):
+        token = m.group(0)
+        for cand in {token, token.strip('.:'), token.split('%')[0].strip('.:')} | set(re.split(r'[^0-9A-Fa-f:.]', token)):
+            for c in (cand, cand.strip('.:'), cand.rpartition(':')[0]):
+                try:
+                    if c:
+                        ipaddress.ip_address(c)
+                        found.append(c)
+                except ValueError:
+                    pass
+    return found
+
+
+class TestNoAddressesOnDisk(unittest.TestCase):
+    EXIT_V4 = '185.159.157.10'
+    DNS_V4 = '193.148.18.7'
+    VPN_V4 = '10.2.0.2'
+    V6 = '2a07:b944::2:1'
+    VPN_V6 = 'fe80::1c2b:3a4d%17'
+
+    def test_helper_removes_addresses_and_separators(self):
+        s = common.strip_ip_literals
+        cases = {
+            '185.159.157.10 · CH · Proton AG (Quelle am.i.mullvad.net)': 'CH · Proton AG (Quelle am.i.mullvad.net)',
+            'ProtonVPN · 10.2.0.2': 'ProtonVPN',
+            'ProtonVPN · 10.2.0.2, 10.2.0.3, fd00::2': 'ProtonVPN',
+            'IPv6-Weg offen: 2a07:b944::1 · CH · Proton AG (Quelle x)': 'IPv6-Weg offen: CH · Proton AG (Quelle x)',
+            'Exit-IP gewechselt: 1.2.3.4 -> 5.6.7.8.': 'Exit-IP gewechselt:.',
+            'Resolver 2001:0db8:0000:0000:0000:ff00:0042:8329 · DE': 'Resolver DE',
+            'Adresse fe80::1%17 ist offen': 'Adresse ist offen',
+            'Ziel [2a07:b944::1] und 9.9.9.9:53': 'Ziel und',
+            'Gemischt ::ffff:192.0.2.1 · NL': 'Gemischt NL',
+        }
+        for text, expected in cases.items():
+            self.assertEqual(s(text), expected, text)
+            self.assertEqual(find_ip_literals(s(text)), [], text)
+
+    def test_helper_keeps_normal_text(self):
+        s = common.strip_ip_literals
+        for text in ('Geprueft um 03:57 · CH · Proton AG', 'Python 3.14.10, FFmpeg 9.1, v1.2.3',
+                     '6 Programme gesperrt ausser ueber das VPN', 'Kein IPv6-Weg ins Internet',
+                     'Zeit 12:30:45, Dauer 1:23', 'Quelle am.i.mullvad.net', 'ab:cd und Fehler:: x',
+                     'Version 1.2.3.4.5', '', 'Hinweis: deadbeef · CH'):
+            self.assertEqual(s(text), text)
+
+    def test_run_writes_no_addresses_to_state(self):
+        s = make_state(self)
+        s.current = {'id': 'a'}
+        events = [
+            {'type': 'check', 'key': 'vpn', 'ok': True, 'detail': f'ProtonVPN · {self.VPN_V4}, {self.VPN_V6}'},
+            {'type': 'check', 'key': 'firewall', 'ok': True, 'detail': '5 Programme gesperrt ausser ueber das VPN'},
+            {'type': 'check', 'key': 'selftest', 'ok': True, 'detail': '2 andere Adresse(n) blockiert oder ohne Weg ins Netz'},
+            {'type': 'check', 'key': 'ipv4', 'ok': True, 'detail': f'{self.EXIT_V4} · CH · Proton AG (Quelle am.i.mullvad.net)'},
+            {'type': 'check', 'key': 'ipv6', 'ok': False, 'detail': f'IPv6-Weg offen: {self.V6} · CH · Proton AG (Quelle x)'},
+            {'type': 'error', 'ident': 'DNS_POLICY', 'code': 2, 'check': 'dns',
+             'message': f'DNS-Ausgang {self.DNS_V4} · DE · Telekom (Quelle ipapi.co) nicht erlaubt'},
+        ]
+        for ev in events:
+            s.handle_event(ev)
+        s.record_run_locked(2)
+        # Live-Anzeige unveraendert: die Adressen bleiben sichtbar (keine Schnittstellenaenderung)
+        snap = s.snapshot()
+        self.assertIn(self.EXIT_V4, snap['checks']['ipv4']['detail'])
+        self.assertIn(self.VPN_V4, snap['checks']['vpn']['detail'])
+        self.assertIn(self.V6, snap['checks']['ipv6']['detail'])
+        self.assertIn(self.DNS_V4, snap['checks']['dns']['detail'])
+        # Rundlauf: Neustart liest die Ergebnisse (alt) ohne Adressen wieder ein und speichert erneut
+        again = ui.State(s.config, CONFIG_PATH)
+        self.assertEqual(again.checks['ipv4']['detail'], 'CH · Proton AG (Quelle am.i.mullvad.net)')
+        self.assertEqual(again.checks['vpn']['detail'], 'ProtonVPN')
+        self.assertEqual(again.checks['ipv6']['detail'], 'IPv6-Weg offen: CH · Proton AG (Quelle x)')
+        self.assertTrue(again.checks['ipv4']['stale'])
+        self.assertEqual(again.snapshot()['overall'], 'bad')
+        again.save_checks()
+        state_dir = s.storage / g.Store.STATE_DIR
+        files = [p for p in state_dir.rglob('*') if p.is_file()]
+        self.assertTrue(files)
+        for p in files:
+            text = p.read_text(encoding='utf-8', errors='replace')
+            self.assertEqual(find_ip_literals(text), [], p.name)
+            for ip in (self.EXIT_V4, self.DNS_V4, self.VPN_V4, self.V6, self.VPN_V6):
+                self.assertNotIn(ip, text)
+        self.assertTrue(find_ip_literals(json.dumps(snap)))   # Gegenprobe: der Scanner findet sie
 
 
 if __name__ == '__main__':

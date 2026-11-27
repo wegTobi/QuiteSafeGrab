@@ -10,7 +10,7 @@ Sicherheitsmodell
 - Downloads und alle Sicherheitspruefungen laufen unveraendert in grab.py (eigener Prozess);
   die Oberflaeche startet ihn nur und zeigt seine Ereignisse an.
 - Warteschlange und Links liegen nur im Speicher. Gespeichert werden nur die letzten
-  Pruefergebnisse (ohne Links) in <storage>\\.state\\ui-checks.json.
+  Pruefergebnisse (ohne Links und ohne IP-Adressen) in <storage>\\.state\\ui-checks.json.
 """
 from __future__ import annotations
 
@@ -286,7 +286,10 @@ class State:
             if sc.is_reparse_or_link(self.checks_file):
                 return
             tmp = self.checks_file.with_suffix('.tmp')
-            tmp.write_text(json.dumps({'checks': self.checks, 'last_check': self.last_check}, ensure_ascii=False), encoding='utf-8')
+            # Auf die Platte nur ohne Adressen (Exit-, Resolver-, VPN-, IPv6-IP); die Anzeige behaelt sie.
+            stored = {k: (dict(v, detail=common.strip_ip_literals(v.get('detail', ''))) if isinstance(v, dict) else v)
+                      for k, v in self.checks.items()}
+            tmp.write_text(json.dumps({'checks': stored, 'last_check': self.last_check}, ensure_ascii=False), encoding='utf-8')
             os.replace(tmp, self.checks_file)
         except (OSError, g.Failure):
             pass
