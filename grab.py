@@ -1027,6 +1027,8 @@ def transfer(item, config, runner, net, work, baseline):
     extra = ['--newline', '--no-continue', '--abort-on-unavailable-fragments',
             '--hls-prefer-native', '--fixup', 'never', '--merge-output-format', 'mkv', '-o', str(work / 'raw.%(ext)s'),
             '--print-to-file', 'after_move:filepath', str(work / 'result-path.txt')]
+    # Nur die HLS-Manifestadressen bleiben bis zum Transfer im Speicher (fuer check_hls vor jedem Versuch).
+    manifests = hls_manifests(item)
     if item.info is not None:
         info_file = work / 'media.json'
         with info_file.open('w', encoding='utf-8') as stream:
@@ -1047,7 +1049,11 @@ def transfer(item, config, runner, net, work, baseline):
                     fail(4, 'PARTIAL_UNSAFE', 'Unsicherer Teilstand.')
                 old.unlink()
         net.check('IPv4 unmittelbar vor Transfer' if not attempt else 'IPv4 vor kompatiblem Retry', baseline)
-        # No external preparatory operations between this checkpoint and transfer.
+        # Zwischen diesem Pruefpunkt und dem Transfer nur noch ein externer Vorbereitungsschritt: bei HLS
+        # die Playlist-Pruefung (curl, firewallgeschuetzt wie yt-dlp). Sie laeuft vor jedem Versuch, weil
+        # sich die Playlist bis zum Retry aendern kann. yt-dlp laedt die Playlist danach selbst noch einmal
+        # (Restrisiko: Server liefert dann eine andere Fassung).
+        check_hls(item, manifests, runner, work)
         current = ydl_cmd(item.referer, extra, url, first=fast if not attempt else ())
         result = runner.run(current, timeout=config['download_timeout_sec'], live=True, cwd=work)
         if result.code == 0 and not result.timed_out:
@@ -1081,6 +1087,156 @@ def check_media_hosts(item):
             public_host(host)
         except ValueError:
             fail(4, 'MEDIA_HOST_PRIVATE', 'Videoquelle zeigt ins lokale Netz oder auf diesen PC - verweigert.')
+
+
+MAX_HLS_HOSTS = 20          # wie check_media_hosts
+MAX_HLS_MANIFESTS = 10      # verschiedene HLS-Manifeste eines Eintrags (yt-dlp-Formatliste)
+MAX_HLS_VARIANTS = 10       # verschachtelte Playlists je Master-Playlist (genau eine Ebene)
+MAX_HLS_BYTES = 1048576     # Groessengrenze je Playlist (curl --max-filesize und eigene Pruefung)
+MAX_HLS_FETCHES = 25        # Playlist-Abrufe je Pruefung insgesamt (ohne Weiterleitungsschritte)
+# Bewusst weiter als yt-dlp (parse_m3u8_attributes): auch URI=ohne Anfuehrungszeichen und URI= mitten im Wert
+# - eine Adresse zu viel wird nur geprueft, eine zu wenig waere ein Loch.
+_HLS_URI_ATTR = re.compile(r'URI=(?:"([^"]*)"|([^",]*))')
+
+
+def hls_manifests(item):
+    """HLS-Manifeste, die yt-dlp fuer diesen Eintrag laden koennte: item.media mit Pfad auf .m3u8
+    (VOE/MixDrop/generisch) oder alle m3u8-Formate der yt-dlp-Infodaten (Formatwahl kann sich bei
+    --load-info-json wiederholen, deshalb alle). Die Liste enthaelt signierte Adressen - nie ausgeben."""
+    item = as_item(item)
+    if item.info is None:
+        url = item.media or ''
+        return [url] if urllib.parse.urlsplit(url).path.lower().endswith('.m3u8') else []
+    urls = []
+    for f in [item.info] + (item.info.get('requested_formats') or []) + (item.info.get('formats') or []):
+        if isinstance(f, dict) and str(f.get('protocol') or '').startswith('m3u8'):
+            for key in ('url', 'manifest_url'):
+                value = f.get(key)
+                if isinstance(value, str) and value and value not in urls:
+                    urls.append(value)
+    if len(urls) > MAX_HLS_MANIFESTS:
+        fail(4, 'HLS_TOO_MANY_PLAYLISTS', 'Zu viele verschiedene HLS-Playlists.')
+    return urls
+
+
+def _hls_https(url, playlist):
+    """Absolute Adresse pruefen: nur HTTPS mit Host. Liefert den Hostnamen."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme != 'https' or not p.hostname:
+        if playlist:
+            fail(4, 'HLS_PLAYLIST_NOT_HTTPS', 'HLS-Playlist ohne gueltige HTTPS-Adresse - verweigert.')
+        if p.scheme == 'http':
+            fail(4, 'HLS_SEGMENT_NOT_HTTPS', 'HLS-Segment nicht ueber HTTPS - verweigert.')
+        fail(4, 'HLS_URI_INVALID', 'HLS-Eintrag ohne gueltige HTTPS-Adresse (z. B. data:).')
+    return p.hostname.lower()
+
+
+class HlsCheck:
+    """Hosts aller HLS-Playlists, -Segmente, -Schluessel und -Init-Abschnitte vor dem Transfer pruefen.
+    Jede Playlist wird einmal mit curl geladen (Adresse per Standardeingabe, nie in der Kommandozeile)."""
+
+    def __init__(self, item, runner, work):
+        self.item, self.r, self.work = item, runner, work
+        self.hosts, self.cache, self.fetches = set(), {}, 0
+
+    def host(self, url, playlist=False):
+        host = _hls_https(url, playlist)
+        if host not in self.hosts:
+            self.hosts.add(host)
+            if len(self.hosts) > MAX_HLS_HOSTS:
+                fail(4, 'HLS_TOO_MANY_HOSTS', 'Zu viele verschiedene HLS-Quellen.')
+            try:
+                public_host(host)
+            except ValueError:
+                fail(4, 'HLS_HOST_PRIVATE', 'HLS-Quelle zeigt ins lokale Netz oder auf diesen PC - verweigert.')
+
+    def fetch(self, url):
+        """Playlist laden; Weiterleitungen nur einzeln geprueft (HTTPS, oeffentlich) wie media_size.
+        Liefert (endgueltige Adresse, Text)."""
+        if url in self.cache:
+            return self.cache[url]
+        self.fetches += 1
+        if self.fetches > MAX_HLS_FETCHES:
+            fail(4, 'HLS_TOO_MANY_PLAYLISTS', 'Zu viele HLS-Playlists.')
+        start = url
+        for _ in range(MAX_SIZE_HOPS + 1):
+            self.host(url, playlist=True)
+            config_text = 'url = "' + url.replace('\\', '\\\\').replace('"', '\\"') + '"\n'
+            argv = curl_args(15, first=['--include']) + ['--max-filesize', str(MAX_HLS_BYTES), '--user-agent', UA,
+                                                          '--referer', self.item.referer, '--config', '-']
+            r = self.r.run(argv, timeout=20, cwd=self.work, input_text=config_text)
+            if r.code == 63 or len(r.out) > MAX_HLS_BYTES + 65536:
+                fail(4, 'HLS_PLAYLIST_TOO_LARGE', 'HLS-Playlist zu gross.')
+            if r.code != 0 or r.timed_out:
+                fail(4, 'HLS_PLAYLIST_UNREADABLE', 'HLS-Playlist nicht lesbar.')
+            head, body = _split_response(r.out)
+            location = _header_location(head)
+            if location:
+                url = urllib.parse.urljoin(url, location)
+                continue
+            if len(body.encode('utf-8')) > MAX_HLS_BYTES:
+                fail(4, 'HLS_PLAYLIST_TOO_LARGE', 'HLS-Playlist zu gross.')
+            self.cache[start] = (url, body)
+            return url, body
+        fail(4, 'HLS_PLAYLIST_UNREADABLE', 'Zu viele Weiterleitungen der HLS-Playlist.')
+
+    def playlist(self, url, nested=False):
+        base, text = self.fetch(url)
+        children, others = parse_hls(text, base)
+        if children:
+            if nested:
+                fail(4, 'HLS_PLAYLIST_NESTED', 'HLS-Playlist tiefer als eine Ebene verschachtelt - verweigert.')
+            distinct = list(dict.fromkeys(children))
+            if len(distinct) > MAX_HLS_VARIANTS:
+                fail(4, 'HLS_TOO_MANY_PLAYLISTS', 'Zu viele HLS-Varianten.')
+        for uri in others:
+            self.host(uri)
+        for child in dict.fromkeys(children):
+            self.playlist(child, nested=True)
+
+    def run(self, manifests):
+        for url in manifests:
+            self.playlist(url)
+
+
+def _split_response(text):
+    """curl --include: Kopfzeilen und Inhalt trennen (1xx-Zwischenantworten ueberspringen)."""
+    while True:
+        head, sep, body = text.replace('\r\n', '\n').partition('\n\n') if text.startswith('HTTP/') else ('', '', text)
+        status = head.split(None, 2)
+        if sep and len(status) > 1 and status[1].startswith('1'):
+            text = body
+            continue
+        return head, body
+
+
+def parse_hls(text, base):
+    """URIs einer HLS-Playlist, relativ zu base aufgeloest. Liefert (verschachtelte Playlists, uebrige URIs):
+    verschachtelt sind Varianten nach EXT-X-STREAM-INF und EXT-X-MEDIA-Spuren; uebrig sind Segmente sowie
+    EXT-X-KEY/-MAP/-I-FRAME-STREAM-INF/-SESSION-KEY usw. (nur Hostpruefung, yt-dlp laedt I-Frame-Listen nicht)."""
+    lines = [line.strip() for line in text.lstrip('﻿').splitlines()]
+    lines = [line for line in lines if line]
+    if not lines or lines[0] != '#EXTM3U':
+        fail(4, 'HLS_PLAYLIST_INVALID', 'Antwort ist keine HLS-Playlist.')
+    children, others, variant = [], [], False
+    for line in lines[1:]:
+        if line.startswith('#'):
+            tag = line[1:].split(':', 1)[0].upper()
+            if tag == 'EXT-X-STREAM-INF':
+                variant = True
+            for quoted, plain in _HLS_URI_ATTR.findall(line[len(tag) + 2:] if ':' in line else ''):
+                uri = (quoted or plain).strip()
+                (children if tag == 'EXT-X-MEDIA' else others).append(urllib.parse.urljoin(base, uri))
+            continue
+        (children if variant else others).append(urllib.parse.urljoin(base, line))
+        variant = False
+    return children, others
+
+
+def check_hls(item, manifests, runner, work):
+    """Hinter dem Pruefpunkt, unmittelbar vor dem Transfer: alle Hosts der HLS-Playlists pruefen."""
+    if manifests:
+        HlsCheck(as_item(item), runner, work).run(manifests)
 
 
 def download(url, manual, config, runner, net, store):

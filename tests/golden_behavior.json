@@ -98,6 +98,36 @@
    "GUARD_QUERY_INVALID": [
     2
    ],
+   "HLS_HOST_PRIVATE": [
+    4
+   ],
+   "HLS_PLAYLIST_INVALID": [
+    4
+   ],
+   "HLS_PLAYLIST_NESTED": [
+    4
+   ],
+   "HLS_PLAYLIST_NOT_HTTPS": [
+    4
+   ],
+   "HLS_PLAYLIST_TOO_LARGE": [
+    4
+   ],
+   "HLS_PLAYLIST_UNREADABLE": [
+    4
+   ],
+   "HLS_SEGMENT_NOT_HTTPS": [
+    4
+   ],
+   "HLS_TOO_MANY_HOSTS": [
+    4
+   ],
+   "HLS_TOO_MANY_PLAYLISTS": [
+    4
+   ],
+   "HLS_URI_INVALID": [
+    4
+   ],
    "HOME_COUNTRY_DETECTED": [
     2
    ],
