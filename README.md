@@ -4,7 +4,7 @@
 
 **Videos sichern. Nur, wenn dein VPN wirklich schützt.**
 
-![Version](https://img.shields.io/badge/Version-1.0.0-black) ![Lizenz](https://img.shields.io/badge/Lizenz-GPL--3.0-black) ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-black)
+![Version](https://img.shields.io/github/v/release/wegTobi/QuiteSafeGrab?label=Version&color=black) ![Lizenz](https://img.shields.io/badge/Lizenz-GPL--3.0-black) ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-black)
 
 ![Vorschau](docs/screenshot.png)
 
@@ -17,6 +17,8 @@ Bevor es etwas lädt, prüft es jedes Mal, ob dein VPN aktiv ist. Ein VPN ist ei
 Ist der Schutz nicht da, lädt es nichts – *quite safe*: ziemlich sicher, aber ehrlich nie hundertprozentig.
 
 > Lade nur Videos, die du laden darfst – zum Beispiel frei lizenzierte Filme oder eigene Aufnahmen.
+
+**Welche Links gehen?** Links von **VOE** und **MixDrop**, direkte Links auf Videodateien (zum Beispiel `.mp4` oder Streams im HLS-Format), Weiterleitungslinks, die auf VOE führen, und viele weitere Seiten, die das eingebaute [yt-dlp](https://github.com/yt-dlp/yt-dlp) kennt. YouTube ist bewusst nicht unterstützt.
 
 <br>
 
@@ -92,13 +94,15 @@ Es öffnet sich ein Browserfenster. Das Programm prüft kurz deine Verbindung �
 Ein Link pro Zeile → **Zur Warteschlange**. Die Titel erscheinen von selbst in der Liste. Dann **Start**.
 Vor jedem Video prüft das Programm erneut die Verbindung – ein kleines Symbol zeigt, dass es arbeitet. Danach siehst du Fortschritt, Geschwindigkeit und Restzeit.
 
+Die Reihenfolge änderst du, indem du einen Titel an den Punkten links (⋮⋮) nach oben oder unten ziehst. Mit **Gesamtgröße ermitteln** fragt das Programm die Größe jedes Videos ab, ohne es zu laden; sobald ein Download läuft, steht dort die geschätzte Zeit für die ganze Liste.
+
 ![Warteschlange](docs/warteschlange.png)
 
 **4. Fertig.** Deine Videos liegen im Ordner aus Schritt 5 – ein Klick auf **Ordner öffnen** bringt dich hin.
 
 Das schwarze Fenster bleibt offen, solange du das Programm benutzt. Schließt du das Browserfenster, beendet sich alles von selbst.
 
-**Aktualisieren:** Starte **`!Einrichten.cmd`** noch einmal. Es sucht eine neue Version und spielt sie ein – deine Einstellungen und Videos bleiben erhalten.
+**Aktualisieren:** Verbinde Proton VPN und starte **`!Einrichten.cmd`** noch einmal. Es sucht eine neue Version und spielt sie ein – deine Einstellungen und Videos bleiben erhalten. Ohne VPN sucht es nicht, damit GitHub deine echte Adresse nicht sieht.
 
 <br>
 
@@ -106,6 +110,12 @@ Das schwarze Fenster bleibt offen, solange du das Programm benutzt. Schließt du
 
 **Oben steht „Gesperrt – Problem gefunden“.**
 Dein VPN ist nicht verbunden oder gerade unterbrochen. Verbinde Proton VPN und klicke auf **Jetzt prüfen**.
+
+**Oben steht „Geprüft – mit Einschränkung“.**
+Alles ist sicher, nur der Selbsttest konnte die Sperre nicht direkt nachweisen – meist, weil dein PC außer dem VPN keine weitere Netzwerkverbindung hat. Downloads laufen ganz normal. Im schwarzen Fenster steht dazu eine Warnung; du musst nichts tun.
+
+**Im schwarzen Fenster steht „Hinweis: … private Adresse“.**
+Das ist bei Proton VPN normal (Adresse `10.2.0.x`) und kein Fehler. Der Schutz hängt an der Firewall-Regel und der Prüfung deiner öffentlichen Adresse, nicht an diesem Hinweis.
 
 **Beim Start erscheint „Netzsperre fehlt“ oder ein Download bricht sofort ab.**
 Der Schutz passt nicht mehr – zum Beispiel, weil du den Ordner verschoben hast oder sich in Proton etwas geändert hat. Verbinde Proton VPN und starte **`!Einrichten.cmd`** noch einmal – es repariert das.
