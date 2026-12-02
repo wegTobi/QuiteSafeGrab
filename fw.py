@@ -22,6 +22,16 @@ if '--elevated' in sys.argv:
     # Sofort sichtbar, bevor die uebrigen Module laden: der Nutzer soll wissen, was dieses Fenster tut.
     with contextlib.suppress(Exception):
         ctypes.windll.kernel32.SetConsoleTitleW('Quite Safe Grab - Netzsperre (Administrator)')
+    # Markiermodus (QuickEdit) aus: ein Klick ins Fenster haelt sonst jede weitere Ausgabe an (Titel "Auswaehlen ...")
+    # und die Einrichtung scheint ewig zu haengen.
+    with contextlib.suppress(Exception):
+        _k32 = ctypes.windll.kernel32
+        _k32.GetStdHandle.restype = ctypes.c_void_p
+        _h = _k32.GetStdHandle(-10)   # STD_INPUT_HANDLE
+        _mode = ctypes.c_uint32()
+        if _k32.GetConsoleMode(ctypes.c_void_p(_h), ctypes.byref(_mode)):
+            # QUICK_EDIT (0x40) aus, EXTENDED_FLAGS (0x80) an (sonst bleibt QuickEdit aktiv)
+            _k32.SetConsoleMode(ctypes.c_void_p(_h), (_mode.value & ~0x40) | 0x80)
     print('\n  Quite Safe Grab - Netzsperre wird eingerichtet\n'
           '  ==============================================\n\n'
           '  Bitte warten und nichts druecken. Das dauert meist 5 bis 20 Sekunden.\n'
@@ -55,10 +65,12 @@ def powershell(script, timeout=120):
     return run([winguard.POWERSHELL] + winguard.powershell_args(script), timeout)
 
 
-def query(config):
+def query(config, script=winguard.STATE_SCRIPT):
     # Zeitlimit: subprocess.run wirft TimeoutExpired (kein timed_out-Ergebnis wie in grab.Runner).
     try:
-        state = winguard.query_state(lambda argv, timeout: run(argv, timeout) + (False,))
+        state = winguard.query_state(lambda argv, timeout: run(argv, timeout) + (False,), script)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f'Abfrage fehlgeschlagen: keine Antwort von Windows nach {winguard.QUERY_TIMEOUT} Sekunden (PowerShell/Firewall-Dienst).')
     except winguard.QueryFailed as exc:
         raise SystemExit('Abfrage fehlgeschlagen: ' + safe_text(exc.err.strip()[:300]))
     except winguard.QueryInvalid as exc:
@@ -125,8 +137,9 @@ def step(text):
 def apply(config, config_path, elevated):
     if not is_admin():
         return relaunch('apply', config_path)
-    step('Lese Netzwerkadapter und vorhandene Regeln (einige Sekunden)')
-    state, vpn, ips = query(config)
+    step('Lese Netzwerkadapter (einige Sekunden)')
+    # Nur Adapter: Zum Anlegen werden die alten Regeln nicht gebraucht; ob sie lesbar sind, zeigt die Pruefung danach.
+    state, vpn, ips = query(config, winguard.QUICK_STATE_SCRIPT)
     if not ips:
         print('\n  FEHLER: Kein verbundenes VPN gefunden. Bitte VPN verbinden und die Einrichtung erneut starten.')
         return finish(elevated, 2)
@@ -138,9 +151,17 @@ def apply(config, config_path, elevated):
         return finish(elevated, 2)
     step('Pruefe das Ergebnis')
     if elevated:
-        with contextlib.redirect_stdout(io.StringIO()):
-            result = status(config)
-        print('\n  FERTIG: Netzsperre angelegt und geprueft.' if result == 0 else '\n  FEHLER: Netzsperre angelegt, Pruefung aber nicht bestanden.')
+        buffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buffer):
+                result = status(config)
+        except SystemExit as exc:   # z. B. Firewallregeln nicht lesbar - Ursache zeigen statt Fenster zu schliessen
+            print('\n  FEHLER: Netzsperre angelegt, Pruefung aber nicht moeglich: ' + safe_text(str(exc)))
+            return finish(elevated, 2)
+        if result == 0:
+            print('\n  FERTIG: Netzsperre angelegt und geprueft.')
+        else:
+            print('\n  FEHLER: Netzsperre angelegt, Pruefung aber nicht bestanden.\n  ' + safe_text(buffer.getvalue().strip().splitlines()[-1] if buffer.getvalue().strip() else ''))
     else:
         print('Regeln angelegt fuer VPN-Adresse(n): ' + ', '.join(ips))
         result = status(config)
@@ -225,7 +246,13 @@ def main(argv=None):
         error(exc)   # fw.py sendet keine Ereignisse (kein --events)
         return finish(args.elevated, exc.code)
     except SystemExit as exc:
-        print(exc, file=sys.stderr)
+        if args.elevated:
+            print(f'\n  FEHLER: {safe_text(str(exc))}')
+        else:
+            print(exc, file=sys.stderr)
+        return finish(args.elevated, 2)
+    except Exception as exc:   # Im Administrator-Fenster nie sofort schliessen: sonst sieht niemand den Fehler.
+        print(f'\n  FEHLER: Unerwartet: {type(exc).__name__}: {safe_text(str(exc))[:400]}', file=sys.stderr)
         return finish(args.elevated, 2)
 
 

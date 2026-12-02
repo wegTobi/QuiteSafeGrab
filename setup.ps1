@@ -260,6 +260,7 @@ function Get-RuleFolders {
       ForEach-Object { Split-Path (Split-Path $_ -Parent) -Parent } | Select-Object -Unique)
   } catch {
     Warn 'Vorhandene Firewall-Regeln nicht lesbar - ob die Netzsperre schon für eine andere Installation gilt, ist unbekannt.'
+    Warn "   Grund: $(([string]$_.Exception.Message).Trim())"
     return @()
   }
 }
@@ -576,6 +577,8 @@ if ($fw.Code -eq $FW_OK) { Info 'Netzsperre vollständig und passend.' }
 elseif ($fw.Code -eq $FW_NO_VPN) { Warn 'Übersprungen. Später mit verbundenem VPN: !Einrichten.cmd erneut starten.' }
 else {
   Info 'Die Netzsperre fehlt für diesen Ordner oder passt nicht mehr zur VPN-Adresse.'
+  $why = @($fw.Text | Where-Object { $_ -match '^(ERGEBNIS|Abfrage fehlgeschlagen|Firewallregeln)' }) | Select-Object -Last 1
+  if ($why) { Warn "   Befund: $why" }
   $others = @(Get-RuleFolders | Where-Object { $_ -and ($_.TrimEnd('\') -ne $app.TrimEnd('\')) })
   if ($others) {
     Warn 'Achtung: Die Netzsperre gilt bisher für eine andere Quite-Safe-Grab-Installation:'
@@ -586,7 +589,8 @@ else {
   Write-Host ''
   Info 'So läuft es ab:'
   Info '  1. Windows fragt "Möchten Sie zulassen, dass ... Änderungen vornimmt?" -> auf "Ja" klicken.'
-  Info '  2. Ein zweites schwarzes Fenster öffnet sich. Es braucht einige Sekunden – bitte nichts drücken.'
+  Info '  2. Ein zweites schwarzes Fenster öffnet sich. Es braucht einige Sekunden – bitte nichts drücken'
+  Info '     und nicht hineinklicken (ein Klick hält das Fenster an; dann Enter drücken).'
   Info '  3. Am Ende steht dort FERTIG, und das Fenster schließt sich nach ein paar Sekunden von selbst.'
   Info '     (Steht dort FEHLER, bleibt es offen – dann die Meldung lesen und Enter drücken.)'
   if (AskYesNo 'Netzsperre jetzt anlegen?' (-not $Defaults)) {
