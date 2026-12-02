@@ -26,9 +26,16 @@ def fail(code, ident, message):
     raise Failure(code, ident, message)
 
 
+# Rest einer signierten Adresse ohne "https://" (yt-dlp nennt Downloads nach dem Dateinamen der Adresse, z. B.
+# "abc.mp4?t=<schluessel>&i=<ip-teil>&n=Name mit Leerzeichen: Downloading webpage"): ab dem Wort vor "?schluessel="
+# bis zu ": " oder Zeilenende entfernen. Werte koennen Leerzeichen enthalten, deshalb nicht am Leerzeichen enden.
+_SIGNED_QUERY = re.compile(r'[^\s\[\]<>"\']*\?[\w.~-]+=[^\n]*?(?=: |\r?$)', re.M)
+
+
 def safe_text(text):
     """Do not persist signed URLs; strip terminal control characters too."""
     text = re.sub(r'https?://[^\s<>"\']+', '[URL entfernt]', str(text))
+    text = _SIGNED_QUERY.sub('[URL entfernt]', text)
     return ''.join(c for c in text if c in '\n\r\t' or unicodedata.category(c)[0] != 'C')
 
 

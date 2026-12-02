@@ -284,6 +284,12 @@ def _content_range(value):
     return tuple(map(int, m.groups())) if m else None
 
 
+def resume_connections(connections, round_no):
+    """Verbindungen je Runde: beim Fortsetzen jeweils halbiert (27 -> 13 -> 6 -> 3). Setzt die Gegenseite
+    Verbindungen zurueck, liegt das oft an zu vielen gleichzeitigen Verbindungen."""
+    return max(1, connections >> round_no)
+
+
 def range_download(url, headers, target, connections, *, timeout, check_url=public_https, progress=None, sleep=time.sleep,
                    resume=None):
     """Datei in Stuecken ueber mehrere Verbindungen laden (HTTP-Range). Prueft 206, Content-Range und ETag je Stueck
@@ -343,7 +349,7 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
             with lock:
                 missing = [p for p in missing if p[0] not in state['complete']]
                 state['error'] = None
-        _range_round(opener, final, headers, target, size, etag, missing, connections, state, lock,
+        _range_round(opener, final, headers, target, size, etag, missing, resume_connections(connections, round_no), state, lock,
                      check_url=check_url, progress=progress, sleep=sleep, started=started, timeout=timeout)
         if not state['error']:
             break
@@ -1506,8 +1512,9 @@ def _transfer(item, config, runner, net, work, baseline):
             # Abbruch mitten im Download (Leitung/VPN-Wiederverbindung): kurz warten, dann derselbe Pruefpunkt wie
             # vor dem Transfer. Ist das VPN dann nicht da, bricht net.check ab (Exit 2) - nie ungeschuetzt weiter.
             wait = RANGE_RESUME_WAIT * round_no
-            print(f'Verbindung unterbrochen - Fortsetzen in {wait} s (Versuch {round_no}/{RANGE_RESUME_ROUNDS}), '
-                  'fertige Teile bleiben erhalten.', flush=True)
+            conns = resume_connections(config['voe_connections'], round_no)
+            print(f'Verbindung unterbrochen - Fortsetzen in {wait} s mit {conns} Verbindung(en) '
+                  f'(Versuch {round_no}/{RANGE_RESUME_ROUNDS}), fertige Teile bleiben erhalten.', flush=True)
             time.sleep(wait)
             net.check('IPv4 vor Fortsetzen', baseline)
             check_media_hosts(item)
