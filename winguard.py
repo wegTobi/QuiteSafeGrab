@@ -136,7 +136,12 @@ def parse_state(text):
     if data.get('RulesError'):
         # Ursache mitgeben (eine Zeile, gekuerzt): ohne sie ist ein Fehler auf fremden Rechnern nicht nachvollziehbar.
         detail = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', str(data['RulesError'])).split())[:240]
-        raise ValueError(f'Firewallregeln nicht lesbar ({detail})')
+        hint = ''
+        if re.search(r'Zugriff verweigert|access is denied|System Error 5|UnauthorizedAccess|0x80070005', detail, re.I):
+            # Auf manchen PCs (Richtlinien, eingeschraenkte Konten) darf nur ein Administrator die Regeln lesen.
+            hint = (' - Auf diesem PC darf anscheinend nur ein Administrator die Firewall-Regeln lesen. '
+                    'Bitte als Administrator starten (Rechtsklick auf Oberflaeche-starten.cmd, "Als Administrator ausfuehren").')
+        raise ValueError(f'Firewallregeln nicht lesbar ({detail}){hint}')
 
     def objects(key):
         return [o for o in as_list(data.get(key)) if isinstance(o, dict)]

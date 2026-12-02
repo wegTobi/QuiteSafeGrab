@@ -260,7 +260,12 @@ function Get-RuleFolders {
       ForEach-Object { Split-Path (Split-Path $_ -Parent) -Parent } | Select-Object -Unique)
   } catch {
     Warn 'Vorhandene Firewall-Regeln nicht lesbar - ob die Netzsperre schon für eine andere Installation gilt, ist unbekannt.'
-    Warn "   Grund: $(([string]$_.Exception.Message).Trim())"
+    $reason = ([string]$_.Exception.Message).Trim()
+    Warn "   Grund: $reason"
+    if ($reason -match 'verweigert|denied|Unauthorized|0x80070005') {
+      Warn '   Auf diesem PC darf anscheinend nur ein Administrator die Firewall-Regeln lesen.'
+      Warn '   Dann Einrichtung und Oberfläche als Administrator starten (Rechtsklick auf die .cmd-Datei -> "Als Administrator ausführen").'
+    }
     return @()
   }
 }

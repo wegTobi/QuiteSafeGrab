@@ -94,8 +94,11 @@ class TestWinguardLogic(unittest.TestCase):
         for bad in ('', 'kein json', '[1]', json.dumps({'RulesError': 'Zugriff verweigert'})):
             with self.assertRaises(ValueError):
                 winguard.parse_state(bad)
-        with self.assertRaisesRegex(ValueError, r'^Firewallregeln nicht lesbar \(Windows System Error 5,Get-NetFirewallRule: Zugriff verweigert\)$'):
+        with self.assertRaisesRegex(ValueError, r'^Firewallregeln nicht lesbar \(Windows System Error 5,Get-NetFirewallRule: Zugriff verweigert\) - .*Administrator.*Als Administrator ausfuehren'):
             winguard.parse_state(json.dumps({'RulesError': 'Windows System Error 5,Get-NetFirewallRule:\r\n Zugriff\tverweigert'}))
+        # Andere Ursache: kein Administrator-Hinweis
+        with self.assertRaisesRegex(ValueError, r'^Firewallregeln nicht lesbar \(Dienst nicht gestartet\)$'):
+            winguard.parse_state(json.dumps({'RulesError': 'Dienst nicht gestartet'}))
 
     def test_vpn_and_other_addresses(self):
         st = state(ad=adapters() + [{'Name': 'Loopback', 'InterfaceDescription': 'lo', 'IPv4': ['127.0.0.1']},
