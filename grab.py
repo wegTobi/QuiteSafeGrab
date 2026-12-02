@@ -484,11 +484,18 @@ def ensure_guard(runner, config):
             if test.timed_out or open_ips:
                 emit('check', key='selftest', ok=False, detail='Verbindung an der Firewall vorbei moeglich')
                 fail(2, 'FIREWALL_SELFTEST_FAILED', 'Selbsttest: Verbindung aus einer Nicht-VPN-Adresse wurde NICHT von der Firewall blockiert. Regeln mit qsgrab.cmd firewall apply neu setzen.')
-            print(f'Netzsperre: Selbsttest bestanden ({len(others)} Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).')
-            emit('check', key='selftest', ok=True, detail=f'{len(others)} andere Adresse(n) blockiert oder ohne Weg ins Netz')
+            blocked = winguard.selftest_blocked(test.out, others)
+            if blocked:
+                print(f'Netzsperre: Selbsttest bestanden ({len(blocked)} von {len(others)} Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).')
+                emit('check', key='selftest', ok=True, detail=f'{len(blocked)} von {len(others)} andere(n) Adresse(n) von der Firewall blockiert')
+            else:
+                print('WARNUNG: Netzsperre-Selbsttest ohne Blockbeweis - die Nicht-VPN-Adressen haben keinen Weg ins Netz, '
+                      'die Firewallregel wurde dabei nicht ausgeloest. Kein Abbruch; Regeln und Exit-IP-Pruefung schuetzen weiter.')
+                emit('check', key='selftest', ok=None, detail='Kein Blockbeweis: Nicht-VPN-Adressen ohne Weg ins Netz')
         else:
-            print('Netzsperre: Selbsttest uebersprungen (keine weitere lokale IPv4-Adresse neben dem VPN).')
-            emit('check', key='selftest', ok=True, detail='Keine weitere lokale Adresse zu pruefen')
+            print('WARNUNG: Netzsperre-Selbsttest nicht moeglich - keine weitere lokale IPv4-Adresse neben dem VPN. '
+                  'Kein Abbruch; Regeln und Exit-IP-Pruefung schuetzen weiter.')
+            emit('check', key='selftest', ok=None, detail='Keine weitere lokale Adresse - Selbsttest nicht moeglich')
         SESSION.selftest_done.add(key)
     SESSION.rules_ok.add(key)
 

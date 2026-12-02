@@ -308,6 +308,17 @@ def parse_selftest(output, ips):
     return [ip for ip in ips if result.get(ip) not in SELFTEST_SAFE]
 
 
+def selftest_blocked(output, ips):
+    """Adressen, die nachweislich an der Firewall scheiterten (BLOCKED). NOADDR/NOROUTE sind sicher,
+    beweisen aber nicht, dass die Regel greift (es wurde nur kein Paket gesendet)."""
+    found = set()
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == 'SELFTEST' and parts[2] == 'BLOCKED':
+            found.add(parts[1])
+    return [ip for ip in ips if ip in found]
+
+
 def ps_quote(text):
     if re.search(r'[\x00-\x1f]', text):
         raise ValueError('Steuerzeichen in Pfad')

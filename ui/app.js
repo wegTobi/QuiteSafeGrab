@@ -176,7 +176,14 @@ function renderChecks(st) {
     : st.overall === 'good' ? 'Geschützt'
     : st.overall === 'bad' ? 'Gesperrt – Problem gefunden'
     : st.overall === 'stale' ? 'Letzte Prüfung OK (' + ago(st.last_check) + ')'
+    : limited(st) ? 'Geprüft – mit Einschränkung'
     : 'Nicht geprüft';
+}
+
+// Alle Punkte frisch geprüft, keiner fehlgeschlagen, aber mindestens einer ohne Beweis (ok = null).
+function limited(st) {
+  const cs = Object.values(st.checks || {});
+  return cs.length > 0 && cs.every(c => c && !c.stale && c.ok !== false) && cs.some(c => c.ok === null);
 }
 
 function renderBanner(st) {

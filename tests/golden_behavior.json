@@ -369,7 +369,7 @@
     "timeout": 19
    },
    {
-    "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+    "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
     "emit": "check",
     "key": "selftest",
     "ok": true
@@ -454,7 +454,7 @@
     "timeout": 19
    },
    {
-    "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+    "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
     "emit": "check",
     "key": "selftest",
     "ok": true
@@ -539,7 +539,7 @@
     "timeout": 19
    },
    {
-    "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+    "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
     "emit": "check",
     "key": "selftest",
     "ok": true
@@ -612,13 +612,13 @@
      "ok": true
     },
     {
-     "detail": "Keine weitere lokale Adresse zu pruefen",
+     "detail": "Keine weitere lokale Adresse - Selbsttest nicht moeglich",
      "emit": "check",
      "key": "selftest",
-     "ok": true
+     "ok": null
     }
    ],
-   "stdout": "Netzsperre: Selbsttest uebersprungen (keine weitere lokale IPv4-Adresse neben dem VPN).\n"
+   "stdout": "WARNUNG: Netzsperre-Selbsttest nicht moeglich - keine weitere lokale IPv4-Adresse neben dem VPN. Kein Abbruch; Regeln und Exit-IP-Pruefung schuetzen weiter.\n"
   },
   "no_patterns": {
    "log": [],
@@ -708,7 +708,7 @@
    ],
    "stdout": ""
   },
-  "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\n"
+  "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\n"
  },
  "media_size": {
   "head": {
@@ -1015,7 +1015,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -1198,7 +1198,7 @@
     "185.159.157.10",
     "185.159.157.10"
    ],
-   "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv4 vor Transfer: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\n"
+   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv4 vor Transfer: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\n"
   },
   "B_fallbacks": {
    "log": [
@@ -1238,7 +1238,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -1784,7 +1784,7 @@
      "failure": "EXIT_IP_CHANGED"
     }
    ],
-   "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 vor Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Transfer/Remux: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\n"
+   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 vor Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Transfer/Remux: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\n"
   },
   "C_home_country": {
    "log": [
@@ -1824,7 +1824,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -1863,7 +1863,7 @@
     "code": 2,
     "failure": "HOME_COUNTRY_DETECTED"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Germany | Proton AG | Quelle am.i.mullvad.net\n"
+   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Germany | Proton AG | Quelle am.i.mullvad.net\n"
   },
   "D_skip": {
    "log": [
@@ -1903,7 +1903,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -1949,7 +1949,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -2016,7 +2016,7 @@
     "code": 2,
     "failure": "IPV6_PATH_OPEN"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
+   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
   },
   "E_ipv6_open_force_True": {
    "log": [
@@ -2056,7 +2056,7 @@
      "timeout": 19
     },
     {
-     "detail": "1 andere Adresse(n) blockiert oder ohne Weg ins Netz",
+     "detail": "1 von 1 andere(n) Adresse(n) von der Firewall blockiert",
      "emit": "check",
      "key": "selftest",
      "ok": true
@@ -2123,7 +2123,7 @@
     "code": 2,
     "failure": "IPV6_PATH_OPEN"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 Nicht-VPN-Adresse(n) blockiert oder ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
+   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
   },
   "json_request": [
    {

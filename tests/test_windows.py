@@ -370,13 +370,42 @@ class TestGuard(unittest.TestCase):
                 g.ensure_guard(runner, CONFIG)
         self.assertEqual((caught.exception.code, caught.exception.ident), (2, 'FIREWALL_SELFTEST_FAILED'))
 
+    def selftest_event(self, runner):
+        """Fuehrt die volle Pruefung aus; liefert (selftest-Ereignis, Konsolenausgabe)."""
+        seen = []
+        with patch.object(g, 'emit', side_effect=lambda kind, **d: seen.append(d) if d.get('key') == 'selftest' else None):
+            out = self.guard(runner)
+        self.assertEqual(len(seen), 1)
+        return seen[0], out
+
+    def test_selftest_blocked_is_proof(self):
+        event, out = self.selftest_event(FakeRunner(state_json()))
+        self.assertIs(event['ok'], True)
+        self.assertIn('von der Firewall blockiert', event['detail'])
+        self.assertNotIn('WARNUNG', out)
+
+    def test_selftest_only_noroute_is_weaker_but_no_abort(self):
+        for code in ('NOROUTE', 'NOADDR'):
+            event, out = self.selftest_event(FakeRunner(state_json(), selftest='SELFTEST {ip} ' + code))
+            self.assertIsNone(event['ok'])
+            self.assertEqual(event['detail'], 'Kein Blockbeweis: Nicht-VPN-Adressen ohne Weg ins Netz')
+            self.assertIn('WARNUNG: Netzsperre-Selbsttest ohne Blockbeweis', out)
+
+    def test_selftest_without_other_address_is_weaker_but_no_abort(self):
+        runner = FakeRunner(state_json(ad=adapters()[1:]))
+        event, out = self.selftest_event(runner)
+        self.assertEqual(runner.kinds, ['full'])
+        self.assertIsNone(event['ok'])
+        self.assertIn('Selbsttest nicht moeglich', event['detail'])
+        self.assertIn('WARNUNG: Netzsperre-Selbsttest nicht moeglich', out)
+
     def test_open_firewall_in_selftest_stops(self):
         for line in ('SELFTEST {ip} OPEN:10060', 'SELFTEST {ip} OPEN:connected', ''):
             self.fails(FakeRunner(state_json(), selftest=line), 'FIREWALL_SELFTEST_FAILED')
 
     def test_no_route_or_unusable_address_passes_selftest(self):
         for line in ('SELFTEST {ip} NOROUTE', 'SELFTEST {ip} NOADDR'):
-            self.assertIn('Selbsttest bestanden', self.guard(FakeRunner(state_json(), selftest=line)))
+            self.assertIn('ohne Blockbeweis', self.guard(FakeRunner(state_json(), selftest=line)))   # kein Abbruch
 
     def test_missing_or_stale_rules_stop(self):
         self.fails(FakeRunner(state_json(rules=[])), 'FIREWALL_RULES_MISSING')
@@ -396,7 +425,7 @@ class TestGuard(unittest.TestCase):
         runner = FakeRunner(state_json(ad=[adapters()[1]]))
         out = self.guard(runner)
         self.assertEqual(runner.kinds, ['full'])
-        self.assertIn('uebersprungen', out)
+        self.assertIn('Selbsttest nicht moeglich', out)
 
     def test_enforce_off_and_empty_patterns_only_warn(self):
         out = self.guard(FakeRunner(state_json(rules=[])), dict(CONFIG, firewall_enforce=False))
