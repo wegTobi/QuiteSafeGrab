@@ -56,7 +56,7 @@ try {
       Action = [string]$_.Action; Program = [string]$p.Program;
       LocalAddress = @($a.LocalAddress | ForEach-Object { [string]$_ }) } })
 } catch {
-  if ($_.FullyQualifiedErrorId -notlike '*NotFound*') { $rulesError = [string]$_.Exception.Message }
+  if ($_.FullyQualifiedErrorId -notlike '*NotFound*') { $rulesError = [string]$_.FullyQualifiedErrorId + ': ' + [string]$_.Exception.Message }
 }
 $profiles = @(Get-NetFirewallProfile | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Enabled = [string]$_.Enabled } })
 """
@@ -134,7 +134,9 @@ def parse_state(text):
     if not isinstance(data, dict):
         raise ValueError('Unerwartetes Abfrageformat')
     if data.get('RulesError'):
-        raise ValueError('Firewallregeln nicht lesbar')
+        # Ursache mitgeben (eine Zeile, gekuerzt): ohne sie ist ein Fehler auf fremden Rechnern nicht nachvollziehbar.
+        detail = ' '.join(re.sub(r'[\x00-\x1f\x7f]', ' ', str(data['RulesError'])).split())[:240]
+        raise ValueError(f'Firewallregeln nicht lesbar ({detail})')
 
     def objects(key):
         return [o for o in as_list(data.get(key)) if isinstance(o, dict)]
