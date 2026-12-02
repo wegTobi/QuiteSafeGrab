@@ -113,6 +113,9 @@ Der Schutz passt nicht mehr – zum Beispiel, weil du den Ordner verschoben hast
 **Ein Link zeigt „Fehler“ statt eines Titels.**
 Das Video gibt es nicht mehr, oder die Seite hat ihre Adresse geändert. Prüfe den Link im Browser. Klappt er dort, schreib uns – siehe Kontakt.
 
+**Andere Programme wie winget oder Git können ohne VPN nichts herunterladen.**
+Die Netzsperre gilt für `curl.exe` und `nslookup.exe` aus Windows selbst – nicht nur, wenn Quite Safe Grab sie benutzt. Werkzeuge, die diese Programme im Hintergrund aufrufen (zum Beispiel winget oder manche Git- und Installationsskripte), kommen deshalb nur mit verbundenem VPN ins Internet. Verbinde dafür kurz das VPN oder entferne die Sperre mit `qsgrab.cmd firewall remove` (und setze sie danach mit `!Einrichten.cmd` wieder).
+
 Weitere Details für Fortgeschrittene: [docs/TECHNIK.md](docs/TECHNIK.md)
 
 <br>
