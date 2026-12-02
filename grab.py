@@ -7,12 +7,14 @@ import argparse
 import contextlib
 import dataclasses
 import html
+import http.client
 import ipaddress
 import json
 import math
 import os
 from pathlib import Path
 import queue
+import random
 import re
 import shutil
 import signal
@@ -23,7 +25,9 @@ import threading
 import time
 import tomllib
 import unicodedata
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -131,9 +135,34 @@ def video_name(title):
     return value
 
 
-# MixDrop-Spiegel (Vorgabe, wenn config.toml keine eigene Liste hat). MixDrop wechselt Domains wie VOE.
+# MixDrop-Spiegel (Vorgabe, wenn config.toml keine eigene Liste hat). MixDrop wechselt Domains wie VOE;
+# ergaenzt nach ResolveURL (plugins/mixdrop.py, Stand Oktober 2026).
 MIXDROP_HOSTS = ('mixdrop.co', 'mixdrop.to', 'mixdrop.ag', 'mixdrop.ch', 'mixdrop.sx', 'mixdrop.bz', 'mixdrop.gl',
-                 'mixdrop.club', 'mixdrop.ps', 'mixdrp.co', 'mixdrp.to', 'mxdrop.to', 'mxdrop.click')
+                 'mixdrop.club', 'mixdrop.ps', 'mixdrp.co', 'mixdrp.to', 'mxdrop.to', 'mxdrop.click', 'mixdroop.bz',
+                 'mixdroop.co', 'mixdrop.vc', 'mdy48tn97.com', 'md3b0j6hj.com', 'mdbekjwqa.pw', 'mdfx9dc8n.net',
+                 'mixdropjmk.pw', 'mixdrop21.net', 'mixdrop.is', 'mixdrop.si', 'mixdrop23.net', 'mixdrop.nu',
+                 'mixdrop.ms', 'mdzsmutpcvykb.net', 'mixdrop.sb', 'mixdrop.my', 'm1xdrop.net', 'm1xdrop.com',
+                 'm1xdrop.click', 'mxdrop.sx', 'mixdrop.top', 'mixdrp.click', 'miixdrop.net', 'miiixdrop.net',
+                 'miiiixdrop.net', 'mxdrop.top', 'mixdrop.cv')
+# Streamtape-Seiten (Vorgabe, wenn config.toml keine eigene Liste hat); nach ResolveURL
+# (plugins/streamtape.py, Stand September 2026).
+STREAMTAPE_HOSTS = ('streamtape.com', 'streamtape.to', 'strtape.cloud', 'streamtape.net', 'streamta.pe',
+                    'streamtape.site', 'strcloud.link', 'strcloud.club', 'strtpe.link', 'streamtape.cc',
+                    'scloud.online', 'stape.fun', 'streamadblockplus.com', 'shavetape.cash', 'streamta.site',
+                    'streamadblocker.xyz', 'tapewithadblock.org', 'adblocktape.wiki', 'antiadtape.com',
+                    'streamtape.xyz', 'tapeblocker.com', 'streamnoads.com', 'tapeadvertisement.com',
+                    'tapeadsenjoyer.com', 'watchadsontape.com', 'tpead.net', 'advertape.net', 'strtape.site',
+                    'strtapeadblock.me', 'gettapeads.com', 'streamtapeadblock.art', 'streamtapeadblockuser.xyz',
+                    'advtpe.com')
+# DoodStream-Seiten (Vorgabe, wenn config.toml keine eigene Liste hat). DoodStream wechselt Domains sehr oft;
+# Liste nach ResolveURL (plugins/doodstream.py, Stand Juni 2026).
+DOODSTREAM_HOSTS = ('dood.watch', 'doodstream.com', 'dood.to', 'dood.so', 'dood.cx', 'dood.la', 'dood.ws', 'dood.sh',
+                    'doodstream.co', 'dood.pm', 'dood.wf', 'dood.re', 'dood.yt', 'dooood.com', 'dood.stream',
+                    'ds2play.com', 'doods.pro', 'ds2video.com', 'd0o0d.com', 'do0od.com', 'd0000d.com', 'd000d.com',
+                    'dood.li', 'dood.work', 'dooodster.com', 'vidply.com', 'all3do.com', 'do7go.com', 'doodcdn.io',
+                    'doply.net', 'vide0.net', 'vvide0.com', 'd-s.io', 'dsvplay.com', 'myvidplay.com', 'playmogo.com')
+# Filemoon (filemoon_resolver.py). ResolveURL fuehrt nur noch filemoon.org; filemoon.sx auf Wunsch zusaetzlich.
+FILEMOON_HOSTS = ('filemoon.sx', 'filemoon.to', 'filemoon.org')
 
 
 def load_config(path):
@@ -142,20 +171,26 @@ def load_config(path):
         required = {'storage', 'home_country', 'home_country_names', 'blocked_orgs',
                     'allowed_patterns', 'probe_url', 'download_timeout_sec', 'voe_hosts', 'vpn_adapter_patterns', 'firewall_enforce'}
         # Fehlen in aelteren config.toml (setup.ps1 ueberschreibt sie nie) - dann Vorgabe.
-        optional = {'ui_browser': 'auto', 'mixdrop_hosts': list(MIXDROP_HOSTS)}
+        optional = {'ui_browser': 'auto', 'mixdrop_hosts': list(MIXDROP_HOSTS), 'streamtape_hosts': list(STREAMTAPE_HOSTS),
+                    'doodstream_hosts': list(DOODSTREAM_HOSTS), 'filemoon_hosts': list(FILEMOON_HOSTS),
+                    'voe_connections': VOE_CONNECTIONS_DEFAULT}
         if not required <= set(data) or set(data) - required - set(optional):
             raise ValueError('Fehlende oder unbekannte Konfigurationseintraege')
         for key, default in optional.items():
             data.setdefault(key, default)
         if data['ui_browser'] not in UI_BROWSERS:
             raise ValueError('ui_browser muss "auto", "mullvad" oder "edge" sein')
-        for key in ('home_country_names', 'blocked_orgs', 'allowed_patterns', 'voe_hosts', 'mixdrop_hosts'):
+        for key in ('home_country_names', 'blocked_orgs', 'allowed_patterns', 'voe_hosts', 'mixdrop_hosts', 'streamtape_hosts', 'doodstream_hosts',
+                    'filemoon_hosts'):
             # blocked_orgs darf leer sein (Zusatzsicherung; den Schutz traegt die Heimatland-Pruefung).
             empty_ok = key == 'blocked_orgs'
             if not isinstance(data[key], list) or (not data[key] and not empty_ok) or any(not isinstance(x, str) or not x.strip() for x in data[key]):
                 raise ValueError(f'Ungueltige Liste: {key}')
         for pattern in data['blocked_orgs'] + data['allowed_patterns']:
             re.compile(pattern, re.I)
+        conns = data['voe_connections']
+        if type(conns) is not int or not 0 <= conns <= VOE_CONNECTIONS_MAX:
+            raise ValueError(f'voe_connections muss eine ganze Zahl von 0 bis {VOE_CONNECTIONS_MAX} sein')
         timeout = data['download_timeout_sec']
         if type(timeout) is not int or not 1 <= timeout <= 2147483:
             raise ValueError('download_timeout_sec muss eine ganze Zahl von 1 bis 2147483 sein')
@@ -186,7 +221,182 @@ class Result:
     timed_out: bool = False
 
 
+# --- Paralleler VOE-Download (direkte Videodatei). VOE drosselt pro Verbindung: zwei Messungen am 2026-11-28 ergaben
+# 0,37-0,39 MB/s je Verbindung, linear bis 32 Verbindungen (12,2 MB/s) ohne Fehler; bei 48 Verbindungen war die
+# Leitung (150 Mbit/s) voll und 11 % der Verbindungen schlugen fehl. Vorgabe 27 (ca. 10 MB/s). Gleiche Regeln wie sonst: nur HTTPS auf Port 443,
+# nur oeffentliche Hosts (auch nach jeder Weiterleitung), kein Proxy, keine Cookies. Jedes Problem -> bisheriger Weg
+# ueber yt-dlp (RangeUnavailable). Abschalten: voe_connections = 0 in config.toml.
+VOE_CONNECTIONS_DEFAULT = 27
+VOE_CONNECTIONS_MAX = 128
+RANGE_MIN_SIZE = 8 * 2**20      # kleinere Dateien laufen wie bisher ueber yt-dlp
+RANGE_CHUNK_MAX = 8 * 2**20
+RANGE_CHUNK_MIN = 2**20
+RANGE_ATTEMPTS = 4              # Versuche je Stueck, dazwischen exponentielle Wartezeit mit Zufall
+RANGE_MAX_HOPS = 4
+RANGE_READ = 256 * 1024
+# Die Groesse meldet der Server. Obergrenze und freier Platz verhindern, dass ein manipulierter Server mit einer
+# riesigen Angabe die Platte fuellt; sonst (und bei zu wenig Platz) laeuft der Download wie bisher ueber yt-dlp.
+RANGE_MAX_SIZE = 32 * 2**30     # 32 GiB
+RANGE_FREE_RESERVE = 2**30      # nach dem Anlegen muss mindestens 1 GiB frei bleiben
+# Auch http.client-Fehler (IncompleteRead, BadStatusLine ...) fuehren geregelt zum Rueckfall statt zum Absturz.
+RANGE_ERRORS = (urllib.error.URLError, http.client.HTTPException, OSError, ValueError)
+
+
+class RangeUnavailable(Exception):
+    """Paralleles Laden nicht moeglich oder gescheitert; Meldung ohne Adresse."""
+
+
+def public_https(url):
+    """Nur HTTPS auf Port 443 zu oeffentlichen Adressen (auch nach DNS)."""
+    p = urllib.parse.urlsplit(valid_url(url))
+    if p.scheme != 'https' or p.port not in (None, 443):
+        raise ValueError('Nur HTTPS auf Port 443')
+    public_host(p.hostname)
+
+
+class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = RANGE_MAX_HOPS
+
+    def __init__(self, check_url):
+        super().__init__()
+        self.check_url = check_url
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self.check_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _content_range(value):
+    m = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)', (value or '').strip())
+    return tuple(map(int, m.groups())) if m else None
+
+
+def range_download(url, headers, target, connections, *, timeout, check_url=public_https, progress=None, sleep=time.sleep):
+    """Datei in Stuecken ueber mehrere Verbindungen laden (HTTP-Range). Prueft 206, Content-Range und ETag je Stueck
+    und am Ende die Groesse. Gibt die Groesse zurueck; sonst RangeUnavailable."""
+    try:
+        check_url(url)
+    except ValueError:
+        raise RangeUnavailable('Adresse nicht erlaubt') from None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _CheckedRedirect(check_url))
+    try:
+        with opener.open(urllib.request.Request(url, headers={**headers, 'Range': 'bytes=0-0'}), timeout=20) as r:
+            first = _content_range(r.headers.get('Content-Range'))
+            status, etag, final = r.status, r.headers.get('ETag'), r.url
+        check_url(final)
+    except RANGE_ERRORS as exc:
+        raise RangeUnavailable(f'Vorabpruefung fehlgeschlagen ({type(exc).__name__})') from None
+    if status != 206 or not first or first[:2] != (0, 0):
+        raise RangeUnavailable('Server liefert keine Teilbereiche')
+    size = first[2]
+    if size < RANGE_MIN_SIZE:
+        raise RangeUnavailable('Datei klein')
+    if size > RANGE_MAX_SIZE:
+        raise RangeUnavailable('Gemeldete Groesse unplausibel')
+    try:
+        free = shutil.disk_usage(Path(target).parent).free
+    except OSError:
+        raise RangeUnavailable('Freier Speicher nicht feststellbar') from None
+    if free - size < RANGE_FREE_RESERVE:
+        raise RangeUnavailable('Zu wenig freier Speicher')
+    chunk = max(RANGE_CHUNK_MIN, min(RANGE_CHUNK_MAX, math.ceil(size / (connections * 4))))
+    pieces = queue.Queue()
+    for start in range(0, size, chunk):
+        pieces.put((start, min(start + chunk, size) - 1))
+    with open(target, 'wb') as f:
+        f.truncate(size)
+    lock, stop = threading.Lock(), threading.Event()
+    state = {'done': 0, 'error': None}
+
+    def fetch(f, start, end):
+        req = urllib.request.Request(final, headers={**headers, 'Range': f'bytes={start}-{end}'})
+        got = 0
+        with opener.open(req, timeout=20) as r:
+            check_url(r.url)
+            if r.status != 206 or _content_range(r.headers.get('Content-Range')) != (start, end, size):
+                raise ValueError('Unerwarteter Teilbereich')
+            if etag and r.headers.get('ETag') and r.headers.get('ETag') != etag:
+                raise ValueError('Datei auf dem Server geaendert')
+            f.seek(start)
+            while not stop.is_set():
+                data = r.read(min(RANGE_READ, end - start + 1 - got))
+                if not data:
+                    break
+                f.write(data)
+                got += len(data)
+                with lock:
+                    state['done'] += len(data)
+        if got != end - start + 1 and not stop.is_set():
+            with lock:
+                state['done'] -= got
+            raise ValueError('Teilbereich unvollstaendig')
+
+    def worker():
+        with open(target, 'r+b') as f:
+            while not stop.is_set():
+                try:
+                    start, end = pieces.get_nowait()
+                except queue.Empty:
+                    return
+                for attempt in range(RANGE_ATTEMPTS):
+                    try:
+                        fetch(f, start, end)
+                        break
+                    except RANGE_ERRORS as exc:
+                        if stop.is_set():
+                            return
+                        if attempt == RANGE_ATTEMPTS - 1:
+                            with lock:
+                                state['error'] = state['error'] or type(exc).__name__ + (f' {exc.code}' if hasattr(exc, 'code') else '')
+                            stop.set()
+                            return
+                        sleep(min(30, 2 ** attempt) * (0.5 + random.random()))
+
+    threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(connections, pieces.qsize()))]
+    for t in threads:
+        t.start()
+    started = time.monotonic()
+    last = (started, 0)
+    while any(t.is_alive() for t in threads):
+        time.sleep(0.2)
+        now = time.monotonic()
+        if now - started > timeout:
+            stop.set()
+            state['error'] = state['error'] or 'Zeitlimit'
+            break
+        if progress and now - last[0] >= 1:
+            done = state['done']
+            progress(done, size, (done - last[1]) / (now - last[0]))
+            last = (now, done)
+    stop.set()
+    for t in threads:
+        t.join(25)
+    if state['error'] or any(t.is_alive() for t in threads):
+        raise RangeUnavailable(f'Abbruch ({state["error"] or "Verbindung haengt"})')
+    if state['done'] != size or Path(target).stat().st_size != size:
+        raise RangeUnavailable('Groesse stimmt nicht')
+    if progress:
+        progress(size, size, size / max(time.monotonic() - started, 0.001))
+    return size
+
+
+def _progress_line(done, size, rate):
+    """Fortschritt im Format der yt-dlp-Zeilen, damit progress_event und die Oberflaeche unveraendert bleiben."""
+    eta = int((size - done) / rate) if rate > 0 else None
+    eta_text = 'Unknown' if eta is None else f'{eta // 60:02d}:{eta % 60:02d}'
+    return f'[download] {100 * done / size:5.1f}% of {size / 2**20:.2f}MiB at {rate / 2**20:.2f}MiB/s ETA {eta_text}'
+
+
 class Runner:
+    def download_ranges(self, url, headers, target, connections, *, timeout):
+        """Paralleler Download (nur fuer VOE-Dateien); Tests ohne diese Methode nehmen immer den yt-dlp-Weg."""
+        def show(done, size, rate):
+            line = _progress_line(done, size, rate)
+            print(line, flush=True)
+            progress_event(line)
+        range_download(url, headers, target, connections, timeout=timeout, progress=show)
+        return target
+
     def run(self, argv, *, timeout=120, live=False, cwd=None, input_text=None):
         # Enge Umgebung: keine Proxys, Python-Injektion, netrc oder yt-dlp-Konfiguration.
         env = sc.child_env(cwd)
@@ -768,21 +978,105 @@ def run_voe_resolver(url, config, runner, work):
         fail(4, 'VOE_RESOLUTION_INVALID', 'VOE lieferte keine eindeutige Medienadresse.')
 
 
-def run_mixdrop_resolver(url, config, runner, work):
-    """Eigener Prozess: MixDrop-Seite auslesen (nur Hosts aus mixdrop_hosts, kein JavaScript)."""
-    r = runner.run([sys.executable, '-I', str(APP / 'mixdrop_resolver.py'), url, json.dumps(config['mixdrop_hosts'])],
-                   timeout=120, cwd=work)
+def run_host_resolver(url, config, runner, work, script, hosts_key, media_ok, referer_path=lambda path: path == '/',
+                      cookie_ok=None):
+    """Eigener Prozess fuer einen Hoster-Baustein (nur Hosts aus config[hosts_key], kein JavaScript).
+    None = Baustein gescheitert; ValueError = Ausgabe unbrauchbar. media_ok(zerlegte Medienadresse, hosts)
+    entscheidet, ob die Adresse zum Dienst passt. Die Fehlerkennungen setzen die Aufrufer (als fester Text,
+    damit tests/test_golden.py sie findet)."""
+    hosts = config[hosts_key]
+    r = runner.run([sys.executable, '-I', str(APP / script), url, json.dumps(hosts)], timeout=120, cwd=work)
     if r.code != 0 or r.timed_out:
-        fail(4, 'MIXDROP_RESOLUTION_FAILED', 'MixDrop-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+        return None
     try:
         info = json.loads(r.out)
         media, referer = valid_url(info['url']), info['referer']
         p, ref = urllib.parse.urlsplit(media), urllib.parse.urlsplit(referer)
-        if p.scheme != 'https' or ref.scheme != 'https' or ref.hostname not in config['mixdrop_hosts'] or ref.path != '/':
+        if (p.scheme != 'https' or not media_ok(p, hosts) or ref.scheme != 'https' or ref.hostname not in hosts
+                or not referer_path(ref.path) or ref.query or ref.fragment):
             raise ValueError
-        return {'url': media, 'title': info.get('title'), 'referer': referer}
+        result = {'url': media, 'title': info.get('title'), 'referer': referer}
+        if cookie_ok is not None:   # nur Filemoon gibt cookie_ok mit; alle anderen Bausteine verlieren ein Cookie hier
+            result['cookie'] = cookie_ok(info.get('cookie'), p, hosts)
+        return result
     except (ValueError, KeyError, TypeError):
+        raise ValueError('Unbrauchbare Ausgabe des Hoster-Bausteins') from None
+
+
+def run_mixdrop_resolver(url, config, runner, work):
+    try:
+        info = run_host_resolver(url, config, runner, work, 'mixdrop_resolver.py', 'mixdrop_hosts', lambda p, hosts: True)
+    except ValueError:
         fail(4, 'MIXDROP_RESOLUTION_INVALID', 'MixDrop lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'MIXDROP_RESOLUTION_FAILED', 'MixDrop-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
+def run_streamtape_resolver(url, config, runner, work):
+    # Der Baustein loest die get_video-Weiterleitung selbst auf: die Adresse zeigt auf den echten Videoserver
+    # (wechselnde Hosts), den check_media_hosts dann prueft.
+    try:
+        info = run_host_resolver(url, config, runner, work, 'streamtape_resolver.py', 'streamtape_hosts',
+                                 lambda p, hosts: True)
+    except ValueError:
+        fail(4, 'STREAMTAPE_RESOLUTION_INVALID', 'Streamtape lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'STREAMTAPE_RESOLUTION_FAILED', 'Streamtape-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
+def run_doodstream_resolver(url, config, runner, work):
+    # Die Adresse zeigt direkt auf das Videonetz (wechselnde Hosts); dass es oeffentlich ist, prueft check_media_hosts.
+    # Referer ist die Einbettungsseite /e/<id> (wie beim Player im Browser).
+    try:
+        info = run_host_resolver(url, config, runner, work, 'doodstream_resolver.py', 'doodstream_hosts',
+                                 lambda p, hosts: True, lambda path: bool(re.fullmatch('/e/[A-Za-z0-9]+', path)))
+    except ValueError:
+        fail(4, 'DOODSTREAM_RESOLUTION_INVALID', 'DoodStream lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'DOODSTREAM_RESOLUTION_FAILED', 'DoodStream-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
+COOKIE_PAIR_RE = re.compile(r"[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}=[A-Za-z0-9!#$%&'()*+./:<=>?@\[\]^_`{|}~-]{1,2048}")
+
+
+def in_domains(host, domains):
+    """host ist eine der Domains oder eine Subdomain davon."""
+    return bool(host) and any(host == d or host.endswith('.' + d) for d in domains)
+
+
+def filemoon_cookie(value, media, hosts):
+    """Sitzungs-Cookie von Filemoon pruefen: nur Name=Wert-Paare ohne Sonderzeichen, und nur, wenn die
+    Videoadresse zu einer Filemoon-Domain gehoert. None = ohne Cookie; Ungueltiges -> ValueError."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or len(value) > 4096:
+        raise ValueError('Ungueltiges Cookie')
+    if not all(COOKIE_PAIR_RE.fullmatch(pair) for pair in value.split('; ')):
+        raise ValueError('Ungueltiges Cookie')
+    if not in_domains(media.hostname, hosts):
+        raise ValueError('Cookie nur fuer Filemoon-Adressen')
+    return value
+
+
+def run_filemoon_resolver(url, config, runner, work):
+    # Einziger Baustein mit Sitzungs-Cookie (siehe filemoon_resolver.py und transfer).
+    try:
+        info = run_host_resolver(url, config, runner, work, 'filemoon_resolver.py', 'filemoon_hosts',
+                                 lambda p, hosts: True, cookie_ok=filemoon_cookie)
+    except ValueError:
+        fail(4, 'FILEMOON_RESOLUTION_INVALID', 'Filemoon lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'FILEMOON_RESOLUTION_FAILED', 'Filemoon-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
+# Zuordnung Hostliste -> Baustein (ein Host sollte nur in einer Liste stehen; sonst gilt die erste).
+HOST_RESOLVERS = (('mixdrop_hosts', run_mixdrop_resolver), ('streamtape_hosts', run_streamtape_resolver),
+                  ('doodstream_hosts', run_doodstream_resolver),
+                  ('filemoon_hosts', run_filemoon_resolver))
 
 
 def link_title(url, manual, found, host_fallback=False):
@@ -813,6 +1107,8 @@ class Item:
     voe: bool = False
     media: str | None = dataclasses.field(default=None, repr=False)   # signierte Adressen nie in Ausgaben
     info: dict | None = dataclasses.field(default=None, repr=False)   # yt-dlp-Infodaten (--load-info-json)
+    # Nur Filemoon: Sitzungs-Cookie, nur im Speicher, nur per stdin an yt-dlp (nie Befehlszeile/Festplatte/Ausgabe).
+    cookie: str | None = dataclasses.field(default=None, repr=False)
 
     def __post_init__(self):
         # Ein Fehler beim Sammeln (z. B. unbrauchbare Formatliste) tritt wie bisher erst in check_media_hosts auf,
@@ -875,10 +1171,12 @@ def load_redirect_hosts(environ):
 def resolve_item(url, manual, config, runner, net, work, baseline):
     valid_url(url)
     parts = urllib.parse.urlsplit(url)
-    if parts.hostname in config['mixdrop_hosts']:
-        info = run_mixdrop_resolver(url, config, runner, work)
+    host_resolver = next((run for key, run in HOST_RESOLVERS if parts.hostname in config[key]), None)
+    if host_resolver:
+        info = host_resolver(url, config, runner, work)
         title = link_title(url, manual, info.get('title'))
-        return Item(name=video_name(title), media=info['url'], referer=info['referer'])
+        cookie = info.get('cookie') if host_resolver is run_filemoon_resolver else None
+        return Item(name=video_name(title), media=info['url'], referer=info['referer'], cookie=cookie)
     # /e/<id> auf einer bekannten VOE-Seite: direkt VOE. Auf einer unbekannten Seite (vielleicht ein neuer
     # VOE-Spiegel, vielleicht ein ganz anderer Hoster) erst der normale Weg; VOE erfaehrt die Kennung nur,
     # wenn sonst nichts geklappt hat (letzter Versuch unten).
@@ -1065,6 +1363,13 @@ def remux(raw, runner):
 
 def transfer(item, config, runner, net, work, baseline):
     item = as_item(item)
+    try:
+        return _transfer(item, config, runner, net, work, baseline)
+    finally:
+        item.cookie = None   # Filemoon-Sitzungs-Cookie nach dem Transfer sofort verwerfen (Erfolg wie Abbruch)
+
+
+def _transfer(item, config, runner, net, work, baseline):
     # voe_item setzt den Referer immer; die Sperre bleibt als Schutz, falls ein VOE-Item anders entsteht.
     if item.voe and (item.referer != VOE_REFERER or not UA):
         fail(1, 'VOE_HEADERS_MISSING', 'VOE-Transfer ohne Pflichtheader verweigert.')
@@ -1073,6 +1378,21 @@ def transfer(item, config, runner, net, work, baseline):
             '--print-to-file', 'after_move:filepath', str(work / 'result-path.txt')]
     # Nur die HLS-Manifestadressen bleiben bis zum Transfer im Speicher (fuer check_hls vor jedem Versuch).
     manifests = hls_manifests(item)
+    stdin_config = None
+    if item.cookie is not None:
+        # Filemoon-Sitzungs-Cookie: nochmals pruefen, dann nur ueber stdin (--config-locations -). yt-dlp bindet ein
+        # Cookie aus --add-headers an den Host der Videoadresse; Weiterleitungen/Segmente anderswo bekommen es nicht.
+        try:
+            if item.info is not None or not item.media:
+                raise ValueError
+            filemoon_cookie(item.cookie, urllib.parse.urlsplit(item.media), config['filemoon_hosts'])
+        except (ValueError, KeyError):
+            fail(1, 'COOKIE_SCOPE_INVALID', 'Sitzungs-Cookie passt nicht zu einer Filemoon-Adresse; Transfer verweigert.')
+        stdin_config = f'--add-headers "Cookie:{item.cookie}"\n'
+        # ffmpeg ausschliessen: yt-dlp gaebe das Cookie sonst als "-cookies" in der ffmpeg-Befehlszeile weiter
+        # (z. B. bei AES-128-HLS ohne pycryptodomex). Ein nicht vorhandener Ort = ohne ffmpeg, keine PATH-Suche;
+        # verschluesselte Segmente entschluesselt yt-dlp dann selbst (langsamer). Spaeter gewinnt: steht nach ydl_options.
+        extra += ['--config-locations', '-', '--ffmpeg-location', str(work / 'kein-ffmpeg')]
     if item.info is not None:
         info_file = work / 'media.json'
         with info_file.open('w', encoding='utf-8') as stream:
@@ -1085,6 +1405,19 @@ def transfer(item, config, runner, net, work, baseline):
     else:
         extra += ['--force-generic-extractor']
         url = item.media
+    parallel = getattr(runner, 'download_ranges', None)
+    if (parallel and item.voe and url is not NO_URL and item.cookie is None and config['voe_connections'] > 0
+            and '.m3u8' not in urllib.parse.urlsplit(url).path.lower()):
+        # VOE-Datei: mehrere Verbindungen (VOE drosselt pro Verbindung). Gleicher Pruefpunkt direkt davor.
+        net.check('IPv4 unmittelbar vor Transfer', baseline)
+        check_media_hosts(item)   # wie vor jedem yt-dlp-Versuch; range_download prueft zudem jeden Weiterleitungsschritt
+        raw = work / 'raw.mp4'
+        try:
+            return parallel(url, {'User-Agent': UA, 'Referer': item.referer}, raw, config['voe_connections'],
+                            timeout=config['download_timeout_sec'])
+        except RangeUnavailable as exc:
+            raw.unlink(missing_ok=True)
+            print(f'WARNUNG: Paralleler VOE-Download nicht moeglich ({safe_text(str(exc))}); weiter wie bisher ueber yt-dlp.')
     fast = ['--http-chunk-size', '10M', '--concurrent-fragments', '4']
     for attempt in range(2):
         for old in work.iterdir():
@@ -1103,7 +1436,9 @@ def transfer(item, config, runner, net, work, baseline):
         # (Restrisiko: Server liefert dann eine andere Fassung).
         check_hls(item, manifests, runner, work)
         current = ydl_cmd(item.referer, extra, url, first=fast if not attempt else ())
-        result = runner.run(current, timeout=config['download_timeout_sec'], live=True, cwd=work)
+        # Standardeingabe nur mit Cookie (Filemoon); sonst bleibt der Aufruf wie bisher.
+        stdin = {'input_text': stdin_config} if stdin_config is not None else {}
+        result = runner.run(current, timeout=config['download_timeout_sec'], live=True, cwd=work, **stdin)
         if result.code == 0 and not result.timed_out:
             try:
                 lines = (work / 'result-path.txt').read_text(encoding='utf-8').splitlines()
@@ -1216,6 +1551,9 @@ class HlsCheck:
                 config_text = curl_target_config(url, self.addresses.get(host))
             except ValueError:
                 fail(4, 'HLS_HOST_PIN_FAILED', 'HLS-Quelle laesst sich nicht an die gepruefte Adresse binden - verweigert.')
+            if self.item.cookie is not None and host == urllib.parse.urlsplit(self.item.media or '').hostname:
+                # Filemoon: Sitzungs-Cookie wie bei yt-dlp nur an den Host der Videoadresse, nur ueber stdin.
+                config_text += 'header = "Cookie: ' + self.item.cookie + '"\n'
             argv = curl_args(15, first=['--include']) + ['--max-filesize', str(MAX_HLS_BYTES), '--user-agent', UA,
                                                           '--referer', self.item.referer, '--config', '-']
             r = self.r.run(argv, timeout=20, cwd=self.work, input_text=config_text)

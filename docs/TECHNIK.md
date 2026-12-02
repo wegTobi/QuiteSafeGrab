@@ -4,7 +4,7 @@ Ausführliche Beschreibung für Fortgeschrittene. Die Kurzanleitung steht in der
 
 *Quite safe* – ziemlich sicher, aber ehrlich nie hundertprozentig. (Und möglichst *quiet*.)
 
-Archivwerkzeug für Videos, die **gemeinfrei oder frei lizenziert** sind (zum Beispiel Creative Commons, Open Movies, eigene Aufnahmen). Quite Safe Grab lädt einzelne Videos von direkten Adressen, HLS-Streams und VOE-Links und speichert sie unverändert (verlustfreier Remux mit FFmpeg).
+Archivwerkzeug für Videos, die **gemeinfrei oder frei lizenziert** sind (zum Beispiel Creative Commons, Open Movies, eigene Aufnahmen). Quite Safe Grab lädt einzelne Videos von direkten Adressen, HLS-Streams sowie VOE-, MixDrop-, Streamtape-, DoodStream- und Filemoon-Links und speichert sie unverändert (verlustfreier Remux mit FFmpeg).
 
 Der Download läuft **nur, wenn dein VPN nachweislich aktiv ist**. Vor jedem Schritt prüft Quite Safe Grab Adapter, Firewallregeln, öffentliche IP, IPv6 und DNS-Ausgang. Ist etwas unklar, bricht es ab (Exitcode 2), statt ungeschützt weiterzumachen.
 
@@ -82,9 +82,15 @@ Exitcodes: 0 Erfolg · 1 Eingabe/Konfiguration/Abbruch · 2 Netzwerk/VPN (Sicher
 | `FIREWALL_SELFTEST_FAILED` | Eine Verbindung an der Firewall vorbei war möglich. `.\qsgrab.cmd firewall apply` erneut; bleibt es so, nicht weiter benutzen und ein Issue anlegen. |
 | `DNS_GEO_FAILED` / `TUNNEL_STATUS_UNAVAILABLE` | Die Geodienste (am.i.mullvad.net, ipapi.co, ipinfo.io) haben nicht geantwortet oder drosseln. Ein paar Minuten warten oder einen anderen VPN-Server wählen. |
 | `VOE_RESOLUTION_FAILED` | Video gelöscht, oder VOE leitet auf eine neue Spiegel-Domain um. Domain in `voe_hosts` in `config.toml` ergänzen (siehe unten). |
+| `STREAMTAPE_RESOLUTION_FAILED` | Video gelöscht, Streamtape hat das Seitenformat geändert oder leitet auf eine neue Domain um. Neue Domain in `streamtape_hosts` in `config.toml` ergänzen. |
+| `DOODSTREAM_RESOLUTION_FAILED` | Video gelöscht, DoodStream zeigt eine Prüfseite (Captcha; wird nicht umgangen) oder leitet auf eine neue Domain um. Neue Domain in `doodstream_hosts` in `config.toml` ergänzen. |
+| `FILEMOON_RESOLUTION_FAILED` | Video gelöscht, Prüfseite (wird nicht umgangen) oder neue Domain: in `filemoon_hosts` ergänzen. Filemoon ist der einzige Dienst, der ein Sitzungs-Cookie der Seite nutzt – nur im Speicher, nur für Filemoon-Adressen, an yt-dlp und an die HLS-Playlist-Prüfung (curl) nur über die Standardeingabe und nur für den Host der Videoadresse. |
+| `COOKIE_SCOPE_INVALID` | Ein Sitzungs-Cookie hätte an eine Nicht-Filemoon-Adresse gehen sollen. Der Transfer wird verweigert. |
 | `HOME_COUNTRY_DETECTED` / `BLOCKED_ORG` | Verkehr läuft sichtbar nicht über das VPN. Nicht weiter benutzen, VPN prüfen. |
 
 **Neuen VOE-Host finden:** Den VOE-Link im Browser öffnen und nachsehen, auf welche Domain die Adresszeile springt. Diese Domain (ohne `https://` und Pfad) in die Liste `voe_hosts` aufnehmen.
+
+**Schnellere VOE-Downloads:** VOE drosselt jede Verbindung einzeln (Messung: ca. 0,4 MB/s je Verbindung). Direkte VOE-Videodateien lädt Quite Safe Grab deshalb in Stücken über mehrere Verbindungen gleichzeitig (`voe_connections` in `config.toml`, Vorgabe 27 ≈ 10 MB/s, `0` = aus). Es gelten dieselben Regeln wie sonst: nur HTTPS, nur öffentliche Adressen (auch nach Weiterleitungen), kein Proxy, keine Cookies, Prüfpunkt direkt davor. Jedes Stück wird geprüft (206, Bereich, ETag) und am Ende die Größe. Klappt etwas nicht, lädt Quite Safe Grab wie bisher über yt-dlp.
 
 ## Wie die Netzsperre funktioniert
 
@@ -110,7 +116,7 @@ Wichtige Hinweise:
 
 - **Fest gebunden (curl):** Die Größenabfrage und die Prüfung der HLS-Playlists binden curl an genau die geprüften Adressen (`resolve` in der curl-Konfiguration auf der Standardeingabe, jeder Weiterleitungsschritt einzeln). curl fragt den DNS dann nicht noch einmal. Lässt sich ein Name nicht sicher binden, bricht Quite Safe Grab ab, statt ungebunden zu verbinden.
 - **Nur erneut geprüft (yt-dlp):** yt-dlp lässt sich nicht an geprüfte Adressen binden und löst die Namen selbst noch einmal auf. Deshalb prüft Quite Safe Grab alle Videoquellen hinter dem letzten Prüfpunkt, unmittelbar vor jedem yt-dlp-Versuch. Die Lücke zwischen dieser Prüfung und der Verbindung von yt-dlp bleibt – sie ist kurz, aber nicht null. Dasselbe gilt für Segmente und Schlüssel, die yt-dlp aus einer HLS-Playlist lädt.
-- **Nicht gebunden (VOE- und MixDrop-Auflösung):** Die Auflösung der Seiten läuft mit Python (`urllib`) und prüft Weiterleitungsziele vor jedem Schritt, bindet die Verbindung aber nicht an die geprüfte Adresse. Hier besteht dieselbe Lücke.
+- **Nicht gebunden (Auflösung von VOE, MixDrop, Streamtape, DoodStream, Filemoon; paralleler VOE-Download):** Diese Schritte laufen mit Python (`urllib`) und prüfen Ziel und Weiterleitungsziele vor jedem Schritt, binden die Verbindung aber nicht an die geprüfte Adresse. Hier besteht dieselbe Lücke.
 - **Was die Firewall trotzdem garantiert:** Jede Verbindung läuft weiter über `python.exe` oder `curl.exe` und damit nur über die VPN-Adresse oder Loopback. Ziele im Heimnetz scheitern deshalb auch bei einem gelungenen Rebinding an der Firewall, und an der VPN-Sperre ändert sich nichts. Übrig bleiben als mögliche Ziele **Dienste auf diesem PC (Loopback)** und Adressen, die über den VPN-Tunnel selbst erreichbar sind (etwa das Gateway des VPN-Anbieters). Ein Angreifer bräuchte dafür die Kontrolle über den DNS-Eintrag einer Videoquelle und könnte dann eine Anfrage an einen solchen Dienst auslösen.
 
 ## Mehr Privatsphäre auf dem PC (optional)
