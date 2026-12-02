@@ -585,6 +585,26 @@ class TestCore(unittest.TestCase):
         with self.assertRaises(ValueError):
             voe.allowed_page('https://evil.example/e/a', ['voe.sx'])
 
+    def test_voe_listed_host_with_private_address_is_refused(self):
+        """resolve() und der Redirect-Handler pruefen auch konfigurierte Hosts per DNS (kein Loopback/Heimnetz)."""
+        opened = []
+
+        class Opener:
+            def open(self, req, timeout):
+                opened.append(req.full_url)
+                raise AssertionError('darf nicht abgerufen werden')
+
+        for addr in ('127.0.0.1', '10.0.0.5'):
+            with patch.object(voe.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', (addr, 443))]):
+                with patch.object(voe.urllib.request, 'build_opener', return_value=Opener()), self.assertRaises(ValueError):
+                    voe.resolve('https://voe.sx/abc', ['voe.sx'])
+                with self.assertRaises(ValueError):
+                    voe.Redirect(['voe.sx']).redirect_request(None, None, 302, 'Found', {}, 'https://voe.sx/e/abc')
+        self.assertEqual(opened, [])
+        # follow() gibt die VOE-Adresse ohne eigene DNS-Abfrage weiter; resolve() prueft sie direkt vor dem Abruf.
+        with patch.object(voe.socket, 'getaddrinfo', side_effect=AssertionError('keine doppelte Pruefung')):
+            self.assertEqual(voe.follow('https://voe.sx/abc', ['voe.sx']), 'https://voe.sx/abc')
+
     def test_voe_embed_url(self):
         self.assertEqual(voe.embed_url('https://caseyseemavoid.com/123test123'), 'https://caseyseemavoid.com/e/123test123')
         self.assertEqual(voe.embed_url('https://caseyseemavoid.com/abc/'), 'https://caseyseemavoid.com/e/abc')
@@ -609,7 +629,7 @@ class TestCore(unittest.TestCase):
                 r = Response(body.encode()); r.url = final
                 return r
 
-        with patch.object(voe.urllib.request, 'build_opener', return_value=Opener()):
+        with patch.object(voe.urllib.request, 'build_opener', return_value=Opener()),              patch.object(voe, 'public_host', lambda h: ['93.184.216.34']):
             result = voe.resolve('https://voe.sx/abc', hosts)
         self.assertEqual(result['url'], 'https://cdn.example/film.mp4')
         self.assertEqual(opened, ['https://voe.sx/abc', 'https://caseyseemavoid.com/e/abc'])

@@ -44,11 +44,20 @@ def https_443(p):
     return p.scheme == 'https' and p.port in (None, 443)
 
 
-def allowed_page(url, hosts):
+def no_host_check(host):
+    """Fuer Aufrufer, deren Adresse unmittelbar danach ohnehin erneut mit DNS-Pruefung geprueft wird."""
+    return None
+
+
+def allowed_page(url, hosts, check_host=None):
+    """Nur HTTPS/443 auf einem konfigurierten Host, der zudem nur auf oeffentliche Adressen zeigt
+    (public_host; auch konfigurierte Hosts koennten per DNS auf 127.0.0.1 oder das Heimnetz zeigen).
+    check_host=None heisst public_host (zur Aufrufzeit nachgeschlagen)."""
     valid_url(url)
     p = urllib.parse.urlsplit(url)
     if not https_443(p) or p.hostname not in hosts:
         raise ValueError('VOE-Weiterleitung ausserhalb der konfigurierten HTTPS-Hosts')
+    (check_host or public_host)(p.hostname)
     return url
 
 
@@ -167,7 +176,8 @@ def follow(url, hosts, check_host=public_host):
         valid_url(url)
         p = urllib.parse.urlsplit(url)
         if p.hostname in hosts:
-            return allowed_page(url, hosts)
+            # DNS-Pruefung des VOE-Hosts uebernimmt resolve() direkt vor dem Abruf (nicht doppelt).
+            return allowed_page(url, hosts, no_host_check)
         if not https_443(p):
             raise ValueError('Weiterleitung nur ueber HTTPS')
         check_host(p.hostname)

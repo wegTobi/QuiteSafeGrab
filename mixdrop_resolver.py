@@ -18,7 +18,7 @@ if __name__ == '__main__':
     # -I excludes the script directory; explicitly admit only this installed source.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from voe_resolver import UA, Redirect, https_443, valid_url
+from voe_resolver import UA, Redirect, https_443, no_host_check, public_host, valid_url
 
 MAX_PAGE_BYTES = 2 * 1024 * 1024
 MAX_PAGE_STEPS = 2   # Dateiseite /f/<id> wird vorher auf die Einbettungsseite /e/<id> umgestellt
@@ -30,11 +30,13 @@ WURL_RE = re.compile(r'''(?:MDCore\.)?wurl\s*=\s*["']([^"']+)["']''')
 DIGITS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
 
-def allowed_page(url, hosts):
+def allowed_page(url, hosts, check_host=None):
+    """Wie voe_resolver.allowed_page: HTTPS/443, konfigurierter Host, nur oeffentliche Adressen (public_host)."""
     valid_url(url)
     p = urllib.parse.urlsplit(url)
     if not https_443(p) or p.hostname not in hosts:
         raise ValueError('MixDrop-Seite ausserhalb der konfigurierten HTTPS-Hosts')
+    (check_host or public_host)(p.hostname)
     return url
 
 
@@ -107,7 +109,7 @@ def parse_page(text):
 
 def resolve(url, hosts):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirect(hosts))
-    url = embed_url(allowed_page(url, hosts))
+    url = embed_url(allowed_page(url, hosts, no_host_check))   # DNS-Pruefung folgt in der Schleife
     for _ in range(MAX_PAGE_STEPS):
         allowed_page(url, hosts)
         p = urllib.parse.urlsplit(url)
@@ -118,7 +120,7 @@ def resolve(url, hosts):
                 raise ValueError('MixDrop-Seite zu gross')
             text = raw.decode('utf-8', errors='replace')
             final = response.url
-        allowed_page(final, hosts)
+        allowed_page(final, hosts, no_host_check)   # jede Weiterleitung prueft Redirect samt DNS
         result = parse_page(text)
         if result:
             result['referer'] = 'https://' + urllib.parse.urlsplit(final).netloc + '/'

@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import grab as g
 import mixdrop_resolver as md
+import voe_resolver
 from helpers import RecordingNet, ScriptedRunner, write_config
 
 CONFIG = g.load_config(Path(g.__file__).with_name('config.default.toml'))
@@ -73,11 +74,21 @@ class TestUnpack(unittest.TestCase):
 class TestResolve(unittest.TestCase):
     HOSTS = ['mxdrop.click', 'mixdrop.co']
 
-    def run_resolve(self, url, pages):
+    def run_resolve(self, url, pages, public=lambda h: ['93.184.216.34']):
         opener = FakeOpener(pages)
-        with patch.object(md.urllib.request, 'build_opener', lambda *handlers: opener):
+        with patch.object(md.urllib.request, 'build_opener', lambda *handlers: opener), patch.object(md, 'public_host', public):
             result = md.resolve(url, self.HOSTS)
         return result, opener.requests
+
+    def test_listed_host_with_private_address_is_refused(self):
+        """Auch ein konfigurierter Host darf nicht auf Loopback/Heimnetz zeigen (DNS-Pruefung wie follow())."""
+        pages = {'https://mxdrop.click/e/abc': ('https://mxdrop.click/e/abc', page())}
+        for addr in ('127.0.0.1', '192.168.1.10'):
+            with patch.object(voe_resolver.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', (addr, 443))]),                  self.assertRaises(ValueError, msg=addr):
+                self.run_resolve('https://mxdrop.click/e/abc', pages, public=voe_resolver.public_host)
+        handler = md.Redirect(self.HOSTS)
+        with patch.object(voe_resolver.socket, 'getaddrinfo', return_value=[(2, 1, 6, '', ('127.0.0.1', 443))]),              self.assertRaises(ValueError):
+            handler.redirect_request(None, None, 302, 'Found', {}, 'https://mixdrop.co/e/abc')
 
     def test_file_page_becomes_embed_page_with_host_referer(self):
         result, requests = self.run_resolve('https://mxdrop.click/f/xo8zdf6828dnds',
