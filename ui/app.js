@@ -194,6 +194,32 @@ function renderBanner(st) {
   $('banner-text').textContent = st.banner.text;
 }
 
+// Neue VOE-Domain: grab.py hat sie gemeldet, erlaubt wird sie erst mit diesem Klick (Eintrag in config.toml).
+let offersShown = '';
+function renderOffers(st) {
+  const hosts = Array.isArray(st.voe_host_offers) ? st.voe_host_offers : [];
+  const key = hosts.join(' ');
+  if (key === offersShown) return;   // nur bei Aenderung neu aufbauen (Knoepfe bleiben klickbar)
+  offersShown = key;
+  const box = $('voe-offers');
+  box.replaceChildren();
+  for (const host of hosts) {
+    const b = el('div', 'banner warn');
+    b.append(el('span', null, 'VOE leitet auf die unbekannte Domain „' + host + '“ weiter – vermutlich ein neuer '
+      + 'VOE-Spiegel. Freigeben trägt sie in config.toml (voe_hosts) ein; nur tun, wenn die Weiterleitung erwartet war.'));
+    const actions = el('div', 'offer-actions');
+    const allow = el('button', 'btn small-btn', 'Freigeben');
+    allow.type = 'button';
+    allow.addEventListener('click', () => { allow.disabled = true; act('/api/voe-host/allow', { host }).then(() => { allow.disabled = false; }); });
+    const ignore = el('button', 'btn ghost small-btn', 'Ignorieren');
+    ignore.type = 'button';
+    ignore.addEventListener('click', () => act('/api/voe-host/ignore', { host }));
+    actions.append(allow, ignore);
+    b.append(actions);
+    box.append(b);
+  }
+}
+
 function renderNow(st, d) {
   const cur = d.cur;
   $('now-empty').hidden = !!cur;
@@ -451,6 +477,7 @@ function render(st) {
   const d = derive(st);
   renderChecks(st);
   renderBanner(st);
+  renderOffers(st);
   renderNow(st, d);
   renderQueue(st);
   renderHistory(st);

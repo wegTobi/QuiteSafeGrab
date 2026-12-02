@@ -76,6 +76,7 @@ class Session:
         self.selftest_done = set()     # Selbsttest bestanden, je guard_key (wie rules_ok)
         self.rules_ok = set()          # volle Pruefung (Regeln + Selbsttest) in diesem Lauf bestanden, je guard_key
         self.redirect_hosts = set()    # Seiten, deren Links in diesem Lauf nur per Weiterleitung aufloesbar waren
+        self.voe_unknown_host = None   # zuletzt von voe_resolver gemeldeter neuer VOE-Spiegel (nur Hostname)
         self.position = (1, 1)         # Anzeige "läuft noch, x von y" der Warteschlange
 
 
@@ -246,6 +247,18 @@ class RangeUnavailable(Exception):
     """Paralleles Laden nicht moeglich oder gescheitert; Meldung ohne Adresse."""
 
 
+class _RangeFatal(ValueError):
+    """Antwort passt nicht zur Datei (anderer Bereich, anderer ETag): kein Wiederholen, kein Fortsetzen."""
+
+
+# Fortsetzen nach einem Abbruch (z. B. VPN-Wiederverbindung, schwankende Leitung) - nur innerhalb DESSELBEN Laufs:
+# fertige Stuecke bleiben, nur fehlende werden nachgeladen. Voraussetzung: dieselbe Groesse und derselbe ETag bzw.
+# Last-Modified wie beim ersten Abruf; ohne solchen Nachweis kein Fortsetzen. Ueber Programmstarts hinweg wird
+# bewusst nichts gespeichert (keine Adressen/ETags auf der Platte; die signierten VOE-Adressen laufen ohnehin ab).
+RANGE_RESUME_ROUNDS = 3
+RANGE_RESUME_WAIT = 20          # Sekunden vor Runde 1, dann 40, 60 (Zeit fuer eine VPN-Wiederverbindung)
+
+
 def public_https(url):
     """Nur HTTPS auf Port 443 zu oeffentlichen Adressen (auch nach DNS)."""
     p = urllib.parse.urlsplit(valid_url(url))
@@ -271,24 +284,34 @@ def _content_range(value):
     return tuple(map(int, m.groups())) if m else None
 
 
-def range_download(url, headers, target, connections, *, timeout, check_url=public_https, progress=None, sleep=time.sleep):
+def range_download(url, headers, target, connections, *, timeout, check_url=public_https, progress=None, sleep=time.sleep,
+                   resume=None):
     """Datei in Stuecken ueber mehrere Verbindungen laden (HTTP-Range). Prueft 206, Content-Range und ETag je Stueck
-    und am Ende die Groesse. Gibt die Groesse zurueck; sonst RangeUnavailable."""
+    und am Ende die Groesse. Gibt die Groesse zurueck; sonst RangeUnavailable.
+
+    resume(runde) wird nach einem voruebergehenden Abbruch aufgerufen (warten, VPN pruefen; darf mit Failure
+    abbrechen) und gibt True zurueck, wenn die fehlenden Stuecke nachgeladen werden sollen (hoechstens
+    RANGE_RESUME_ROUNDS Runden). Ohne resume endet jeder Abbruch wie bisher mit RangeUnavailable."""
     try:
         check_url(url)
     except ValueError:
         raise RangeUnavailable('Adresse nicht erlaubt') from None
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _CheckedRedirect(check_url))
-    try:
-        with opener.open(urllib.request.Request(url, headers={**headers, 'Range': 'bytes=0-0'}), timeout=20) as r:
-            first = _content_range(r.headers.get('Content-Range'))
-            status, etag, final = r.status, r.headers.get('ETag'), r.url
-        check_url(final)
-    except RANGE_ERRORS as exc:
-        raise RangeUnavailable(f'Vorabpruefung fehlgeschlagen ({type(exc).__name__})') from None
-    if status != 206 or not first or first[:2] != (0, 0):
-        raise RangeUnavailable('Server liefert keine Teilbereiche')
-    size = first[2]
+
+    def probe():
+        """Vorabpruefung: (Groesse, ETag, Last-Modified, Adresse nach Weiterleitungen)."""
+        try:
+            with opener.open(urllib.request.Request(url, headers={**headers, 'Range': 'bytes=0-0'}), timeout=20) as r:
+                first = _content_range(r.headers.get('Content-Range'))
+                status, found = r.status, (r.headers.get('ETag'), r.headers.get('Last-Modified'), r.url)
+            check_url(found[2])
+        except RANGE_ERRORS as exc:
+            raise RangeUnavailable(f'Vorabpruefung fehlgeschlagen ({type(exc).__name__})') from None
+        if status != 206 or not first or first[:2] != (0, 0):
+            raise RangeUnavailable('Server liefert keine Teilbereiche')
+        return (first[2],) + found
+
+    size, etag, modified, final = probe()
     if size < RANGE_MIN_SIZE:
         raise RangeUnavailable('Datei klein')
     if size > RANGE_MAX_SIZE:
@@ -300,13 +323,47 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
     if free - size < RANGE_FREE_RESERVE:
         raise RangeUnavailable('Zu wenig freier Speicher')
     chunk = max(RANGE_CHUNK_MIN, min(RANGE_CHUNK_MAX, math.ceil(size / (connections * 4))))
-    pieces = queue.Queue()
-    for start in range(0, size, chunk):
-        pieces.put((start, min(start + chunk, size) - 1))
+    missing = [(start, min(start + chunk, size) - 1) for start in range(0, size, chunk)]
     with open(target, 'wb') as f:
         f.truncate(size)
-    lock, stop = threading.Lock(), threading.Event()
-    state = {'done': 0, 'error': None}
+    lock = threading.Lock()
+    state = {'done': 0, 'error': None, 'fatal': False, 'complete': set()}
+    started = time.monotonic()
+    for round_no in range(RANGE_RESUME_ROUNDS + 1):
+        if round_no:
+            # Fortsetzen nur mit Zustimmung des Aufrufers (Pruefpunkt) und nur fuer nachweislich dieselbe Datei.
+            if not resume or state['fatal'] or not (etag or modified) or time.monotonic() - started > timeout:
+                break
+            if not resume(round_no):
+                break
+            again = probe()
+            if again[0] != size or (etag and again[1] != etag) or (not etag and again[2] != modified):
+                raise RangeUnavailable('Datei auf dem Server geaendert; kein Fortsetzen')
+            final = again[3]
+            with lock:
+                missing = [p for p in missing if p[0] not in state['complete']]
+                state['error'] = None
+        _range_round(opener, final, headers, target, size, etag, missing, connections, state, lock,
+                     check_url=check_url, progress=progress, sleep=sleep, started=started, timeout=timeout)
+        if not state['error']:
+            break
+    if state['error']:
+        raise RangeUnavailable(f'Abbruch ({state["error"]})')
+    if state['done'] != size or Path(target).stat().st_size != size:
+        raise RangeUnavailable('Groesse stimmt nicht')
+    if progress:
+        progress(size, size, size / max(time.monotonic() - started, 0.001))
+    return size
+
+
+def _range_round(opener, final, headers, target, size, etag, missing, connections, state, lock, *,
+                 check_url, progress, sleep, started, timeout):
+    """Eine Runde: laedt die Stuecke in missing; fertige Startpositionen landen in state['complete'].
+    Fehler stehen danach in state['error'] (state['fatal'] = Fortsetzen sinnlos)."""
+    pieces = queue.Queue()
+    for piece in missing:
+        pieces.put(piece)
+    stop = threading.Event()
 
     def fetch(f, start, end):
         req = urllib.request.Request(final, headers={**headers, 'Range': f'bytes={start}-{end}'})
@@ -314,9 +371,9 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
         with opener.open(req, timeout=20) as r:
             check_url(r.url)
             if r.status != 206 or _content_range(r.headers.get('Content-Range')) != (start, end, size):
-                raise ValueError('Unerwarteter Teilbereich')
+                raise _RangeFatal('Unerwarteter Teilbereich')
             if etag and r.headers.get('ETag') and r.headers.get('ETag') != etag:
-                raise ValueError('Datei auf dem Server geaendert')
+                raise _RangeFatal('Datei auf dem Server geaendert')
             f.seek(start)
             while not stop.is_set():
                 data = r.read(min(RANGE_READ, end - start + 1 - got))
@@ -326,10 +383,16 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
                 got += len(data)
                 with lock:
                     state['done'] += len(data)
-        if got != end - start + 1 and not stop.is_set():
+        if got != end - start + 1:
+            # Unvollstaendiges Stueck zaehlt nicht (auch beim Anhalten: es wird beim Fortsetzen ganz neu geladen).
             with lock:
                 state['done'] -= got
-            raise ValueError('Teilbereich unvollstaendig')
+            if not stop.is_set():
+                raise ValueError('Teilbereich unvollstaendig')
+            return False
+        with lock:
+            state['complete'].add(start)
+        return True
 
     def worker():
         with open(target, 'r+b') as f:
@@ -345,9 +408,11 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
                     except RANGE_ERRORS as exc:
                         if stop.is_set():
                             return
-                        if attempt == RANGE_ATTEMPTS - 1:
+                        fatal = isinstance(exc, _RangeFatal)
+                        if fatal or attempt == RANGE_ATTEMPTS - 1:
                             with lock:
                                 state['error'] = state['error'] or type(exc).__name__ + (f' {exc.code}' if hasattr(exc, 'code') else '')
+                                state['fatal'] = state['fatal'] or fatal
                             stop.set()
                             return
                         sleep(min(30, 2 ** attempt) * (0.5 + random.random()))
@@ -355,29 +420,28 @@ def range_download(url, headers, target, connections, *, timeout, check_url=publ
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(min(connections, pieces.qsize()))]
     for t in threads:
         t.start()
-    started = time.monotonic()
-    last = (started, 0)
+    last = (time.monotonic(), state['done'])
     while any(t.is_alive() for t in threads):
         time.sleep(0.2)
         now = time.monotonic()
         if now - started > timeout:
             stop.set()
-            state['error'] = state['error'] or 'Zeitlimit'
+            with lock:
+                state['error'] = state['error'] or 'Zeitlimit'
+                state['fatal'] = True
             break
         if progress and now - last[0] >= 1:
             done = state['done']
-            progress(done, size, (done - last[1]) / (now - last[0]))
+            progress(done, size, max(0, done - last[1]) / (now - last[0]))
             last = (now, done)
     stop.set()
     for t in threads:
         t.join(25)
-    if state['error'] or any(t.is_alive() for t in threads):
-        raise RangeUnavailable(f'Abbruch ({state["error"] or "Verbindung haengt"})')
-    if state['done'] != size or Path(target).stat().st_size != size:
-        raise RangeUnavailable('Groesse stimmt nicht')
-    if progress:
-        progress(size, size, size / max(time.monotonic() - started, 0.001))
-    return size
+    if any(t.is_alive() for t in threads):
+        # Ein haengender Thread koennte spaeter noch schreiben: kein Fortsetzen in dieselbe Datei.
+        with lock:
+            state['error'] = state['error'] or 'Verbindung haengt'
+            state['fatal'] = True
 
 
 def _progress_line(done, size, rate):
@@ -388,13 +452,13 @@ def _progress_line(done, size, rate):
 
 
 class Runner:
-    def download_ranges(self, url, headers, target, connections, *, timeout):
+    def download_ranges(self, url, headers, target, connections, *, timeout, resume=None):
         """Paralleler Download (nur fuer VOE-Dateien); Tests ohne diese Methode nehmen immer den yt-dlp-Weg."""
         def show(done, size, rate):
             line = _progress_line(done, size, rate)
             print(line, flush=True)
             progress_event(line)
-        range_download(url, headers, target, connections, timeout=timeout, progress=show)
+        range_download(url, headers, target, connections, timeout=timeout, progress=show, resume=resume)
         return target
 
     def run(self, argv, *, timeout=120, live=False, cwd=None, input_text=None):
@@ -514,6 +578,10 @@ class Store:
         self.state = secure_directory(self.base / self.STATE_DIR)
         if self.output.stat().st_dev != self.work.stat().st_dev:
             fail(1, 'STORAGE_FILESYSTEM', 'Arbeits- und Ausgabeordner muessen auf demselben Dateisystem liegen.')
+        # Nicht in den Windows-Suchindex (Videotitel als Dateinamen). Neue Dateien erben das Attribut; Arbeitsdateien
+        # behalten es beim Verschieben nach finished. Bestehende Dateien markiert haertung.ps1 -Storage.
+        for path in (self.base, self.output, self.work, self.state):
+            sc.mark_not_indexed(path)
         self.gatepath = self.base / self.GATE_FILE
 
     def cleanup(self):
@@ -561,6 +629,7 @@ class Store:
             fail(1, 'PUBLISH_SOURCE_INVALID', 'Ungueltige Veroeffentlichungsquelle.')
         with source.open('r+b') as f:
             os.fsync(f.fileno())
+        sc.mark_not_indexed(source)   # vor dem Umbenennen: der Titel erreicht den Suchindex nie
         with gate(self.gatepath):
             for index in range(1, 10000):
                 suffix = '' if index == 1 else f'_{index}'
@@ -966,10 +1035,26 @@ def voe_canonical(url):
     return VOE_REFERER + 'e/' + urllib.parse.urlsplit(url).path.strip('/').rsplit('/', 1)[-1]
 
 
+def offer_voe_host(err, config):
+    """voe_resolver meldet "VOE_UNKNOWN_HOST <host>", wenn eine konfigurierte VOE-Seite auf einen neuen Host
+    weiterleitet. Nichts wird automatisch erlaubt: Hinweis fuer die Kommandozeile, Ereignis fuer die Oberflaeche
+    (dort per Klick in voe_hosts aufnehmbar). Nur der Hostname wird weitergegeben - keine Adresse, keine Kennung."""
+    m = re.search(r'^VOE_UNKNOWN_HOST (\S+)\s*$', err or '', re.M)
+    host = m.group(1) if m else None
+    if not host or not HOST_RE.fullmatch(host) or host in config['voe_hosts']:
+        return None
+    SESSION.voe_unknown_host = host
+    emit('voe_host_offer', host=host)
+    warn_once('voe_host:' + host, f'Hinweis: VOE leitet auf die noch unbekannte Domain {host} weiter (vermutlich ein neuer '
+              f'VOE-Spiegel). Wenn du ihr vertraust: in config.toml bei voe_hosts "{host}" ergaenzen und erneut versuchen.')
+    return host
+
+
 def run_voe_resolver(url, config, runner, work):
     """Eigener Prozess: VOE-Seite auslesen (folgt bei fremden Hosts vorher nur echten HTTP-Weiterleitungen)."""
     r = runner.run([sys.executable, '-I', str(APP / 'voe_resolver.py'), url, json.dumps(config['voe_hosts'])], timeout=120, cwd=work)
     if r.code != 0 or r.timed_out:
+        offer_voe_host(r.err, config)
         return None
     try:
         info = json.loads(r.out)
@@ -1182,8 +1267,12 @@ def resolve_item(url, manual, config, runner, net, work, baseline):
     # wenn sonst nichts geklappt hat (letzter Versuch unten).
     voe_like = is_voe(url, config['voe_hosts'])
     if voe_like and parts.hostname in config['voe_hosts']:
+        SESSION.voe_unknown_host = None
         info = run_voe_resolver(voe_canonical(url), config, runner, work)
         if not info:
+            if SESSION.voe_unknown_host:
+                fail(4, 'VOE_RESOLUTION_FAILED', f'VOE leitet auf die unbekannte Domain {SESSION.voe_unknown_host} weiter; '
+                     'erst nach Freigabe (voe_hosts) wird sie verwendet.')
             fail(4, 'VOE_RESOLUTION_FAILED', 'VOE-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
         return voe_item(info, url, manual)
     redirect_first = parts.scheme == 'https' and parts.hostname in SESSION.redirect_hosts
@@ -1412,9 +1501,20 @@ def _transfer(item, config, runner, net, work, baseline):
         net.check('IPv4 unmittelbar vor Transfer', baseline)
         check_media_hosts(item)   # wie vor jedem yt-dlp-Versuch; range_download prueft zudem jeden Weiterleitungsschritt
         raw = work / 'raw.mp4'
+
+        def resume(round_no):
+            # Abbruch mitten im Download (Leitung/VPN-Wiederverbindung): kurz warten, dann derselbe Pruefpunkt wie
+            # vor dem Transfer. Ist das VPN dann nicht da, bricht net.check ab (Exit 2) - nie ungeschuetzt weiter.
+            wait = RANGE_RESUME_WAIT * round_no
+            print(f'Verbindung unterbrochen - Fortsetzen in {wait} s (Versuch {round_no}/{RANGE_RESUME_ROUNDS}), '
+                  'fertige Teile bleiben erhalten.', flush=True)
+            time.sleep(wait)
+            net.check('IPv4 vor Fortsetzen', baseline)
+            check_media_hosts(item)
+            return True
         try:
             return parallel(url, {'User-Agent': UA, 'Referer': item.referer}, raw, config['voe_connections'],
-                            timeout=config['download_timeout_sec'])
+                            timeout=config['download_timeout_sec'], resume=resume)
         except RangeUnavailable as exc:
             raw.unlink(missing_ok=True)
             print(f'WARNUNG: Paralleler VOE-Download nicht moeglich ({safe_text(str(exc))}); weiter wie bisher ueber yt-dlp.')

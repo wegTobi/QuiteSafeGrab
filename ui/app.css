@@ -82,6 +82,8 @@ h2 { font-size: 15px; display: inline; color: var(--text); }
 .banner.good { background: var(--good-bg); color: var(--good); }
 .banner.bad { background: var(--bad-bg); color: var(--bad); }
 .banner.warn { background: var(--warn-bg); color: var(--warn); }
+.banner .offer-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.banner .offer-actions .btn { color: var(--text); }
 
 /* Abschnitte ohne Rahmen: nur Abstand und Ueberschrift gliedern. */
 .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 52px 56px; margin-top: 16px; }

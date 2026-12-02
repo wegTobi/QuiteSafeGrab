@@ -24,7 +24,7 @@ class Server:
     """Lokaler Server. mode steuert Fehlerbilder; requests merkt sich (Pfad, Range, Referer, Cookie)."""
 
     def __init__(self, case, mode='ok', data=DATA):
-        self.mode, self.data, self.requests, self.failed = mode, data, [], set()
+        self.mode, self.data, self.requests, self.failed, self.healed = mode, data, [], set(), False
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -69,6 +69,12 @@ class Server:
             return 403, {}, b''
         if a > 0 and self.mode == '403-always' and a == 4 * 2**20:
             return 403, {}, b''
+        if self.mode in ('outage', 'no-validator', 'etag-after-outage') and not self.healed and a >= 12 * 2**20:
+            return 403, {}, b''   # Leitung weg ab der Mitte, bis resume sie "wiederherstellt"
+        if self.mode == 'no-validator':
+            headers.pop('ETag')   # ohne ETag/Last-Modified ist "dieselbe Datei" nicht nachweisbar
+        if self.mode == 'etag-after-outage' and self.healed:
+            headers['ETag'] = '"v2"'
         if a > 0 and self.mode == 'short':
             body = body[:-10]   # Content-Length passt nicht zur angefragten Laenge
             headers['Content-Range'] = f'bytes {a}-{a + len(body) - 1}/{size}'
@@ -122,6 +128,44 @@ class TestRangeDownload(unittest.TestCase):
             self.download(Server(self, '403-always'))
         self.assertIn('403', str(caught.exception))
         self.assertNotIn('127.0.0.1', str(caught.exception))   # keine Adresse in Meldungen
+
+    def heal(self, server, rounds):
+        def resume(round_no):
+            rounds.append(round_no)
+            server.healed = True
+            return True
+        return resume
+
+    def test_outage_resumes_and_keeps_finished_pieces(self):
+        server, rounds = Server(self, 'outage'), []
+        self.assertEqual(self.download(server, resume=self.heal(server, rounds)), len(DATA))
+        self.assertEqual(self.target.read_bytes(), DATA)
+        self.assertEqual(rounds, [1])
+        early = [r for p, r, ref, c in server.requests if r and r.startswith('bytes=0-') and r != 'bytes=0-0']
+        self.assertEqual(len(early), 1)   # das erste Stueck wurde nicht erneut geladen
+        self.assertEqual([r for p, r, ref, c in server.requests].count('bytes=0-0'), 2)   # erneute Vorabpruefung
+
+    def test_outage_without_resume_gives_up_as_before(self):
+        with self.assertRaises(g.RangeUnavailable):
+            self.download(Server(self, 'outage'))
+
+    def test_resume_refused_when_file_changed_or_unprovable(self):
+        for mode in ('etag-after-outage', 'no-validator'):
+            server, rounds = Server(self, mode), []
+            with self.assertRaises(g.RangeUnavailable, msg=mode):
+                self.download(server, resume=self.heal(server, rounds))
+            self.assertEqual(rounds, [1] if mode == 'etag-after-outage' else [], mode)
+
+    def test_resume_may_stop_and_failure_propagates(self):
+        server = Server(self, 'outage')
+        with self.assertRaises(g.RangeUnavailable):
+            self.download(server, resume=lambda n: False)
+        server = Server(self, 'outage')
+
+        def vpn_gone(n):
+            raise g.Failure(2, 'VPN_ADAPTER_MISSING', 'weg')
+        with self.assertRaises(g.Failure):
+            self.download(server, resume=vpn_gone)
 
     def test_wrong_length_and_changed_file_are_refused(self):
         for mode in ('short', 'etag-changes'):
@@ -216,8 +260,9 @@ class TestTransferChoice(unittest.TestCase):
         runner = ScriptedRunner(answers)
         runner.parallel_calls = []
 
-        def download_ranges(url, headers, target, connections, *, timeout):
+        def download_ranges(url, headers, target, connections, *, timeout, resume=None):
             runner.parallel_calls.append((url, headers, target.name, connections))
+            runner.resume = resume
             return parallel(target)
         runner.download_ranges = download_ranges
         return runner
@@ -238,6 +283,23 @@ class TestTransferChoice(unittest.TestCase):
         self.assertEqual((headers, conns), ({'User-Agent': g.UA, 'Referer': g.VOE_REFERER}, CONFIG['voe_connections']))
         self.assertEqual(runner.calls, [])   # yt-dlp gar nicht gestartet
         self.assertEqual(self.checked, ['cdn.voe.example'])   # Videohost vor dem parallelen Weg geprueft
+
+    def test_resume_repeats_the_checkpoint_before_continuing(self):
+        item = g.Item(name='x', referer=g.VOE_REFERER, voe=True, media='https://cdn.voe.example/v.mp4?t=geheim')
+        net = RecordingNet()
+        answers = []
+
+        def interrupted(target):
+            answers.append(runner.resume(1))   # wie range_download nach einem Abbruch
+            return self.ok(target)
+        runner = self.runner([], interrupted)
+        with patch.object(g, 'RANGE_RESUME_WAIT', 0), contextlib.redirect_stdout(io.StringIO()) as out:
+            g.transfer(item, CONFIG, runner, net, self.work, '1.1.1.1')
+        self.assertEqual(answers, [True])
+        self.assertEqual(net.calls, ['IPv4 unmittelbar vor Transfer', 'IPv4 vor Fortsetzen'])
+        self.assertEqual(self.checked, ['cdn.voe.example', 'cdn.voe.example'])   # Videohost erneut geprueft
+        self.assertIn('Fortsetzen', out.getvalue())
+        self.assertNotIn('geheim', out.getvalue())
 
     def test_failure_falls_back_to_yt_dlp_unchanged(self):
         def broken(target):

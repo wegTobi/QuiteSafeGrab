@@ -22,12 +22,14 @@ import http.server
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import tomllib
 import urllib.parse
 import uuid
 
@@ -113,6 +115,57 @@ def make_error(ev):
     return {'ident': str(ev.get('ident', '')), 'code': ev.get('code'), 'message': g.safe_text(ev.get('message', ''))[:500]}
 
 
+# "voe_hosts = [...]" in config.toml (auch mehrzeilig, solange kein "]" in einem Kommentar steht).
+VOE_HOSTS_ENTRY = re.compile(r'^voe_hosts[ \t]*=[ \t]*\[[^\]]*\][ \t]*(?:#[^\r\n]*)?(?=\r?\n|\Z)', re.M)
+MAX_VOE_OFFERS = 10
+
+
+def add_voe_host(config_path, host):
+    """Nimmt host in voe_hosts von config.toml auf - nur nach Klick des Nutzers auf ein Angebot von grab.py.
+
+    Ersetzt nur den voe_hosts-Eintrag, alles andere bleibt Zeichen fuer Zeichen gleich. Die neue Datei wird vorher
+    vollstaendig geprueft (gleicher Inhalt bis auf den neuen Host, grab.load_config besteht) und dann atomar
+    eingesetzt. Gibt die neue Liste zurueck; ValueError, wenn die Datei nicht sicher angepasst werden kann."""
+    path = Path(config_path)
+    raw = path.read_bytes()
+    bom = b'\xef\xbb\xbf' if raw.startswith(b'\xef\xbb\xbf') else b''
+    text = raw[len(bom):].decode('utf-8')
+    old = tomllib.loads(text)
+    hosts = old.get('voe_hosts')
+    if not isinstance(hosts, list):
+        raise ValueError('config.toml: voe_hosts fehlt.')
+    if host in hosts:
+        return hosts
+    matches = list(VOE_HOSTS_ENTRY.finditer(text))
+    if len(matches) != 1:
+        raise ValueError('config.toml: voe_hosts nicht eindeutig gefunden - bitte von Hand ergaenzen.')
+    new_hosts = hosts + [host]
+    m = matches[0]
+    new_text = text[:m.start()] + 'voe_hosts = ' + json.dumps(new_hosts) + text[m.end():]
+    try:
+        same = tomllib.loads(new_text) == dict(old, voe_hosts=new_hosts)
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        raise ValueError('config.toml konnte nicht sicher angepasst werden - bitte voe_hosts von Hand ergaenzen.')
+    tmp = path.with_name(path.name + '.neu')
+    try:
+        tmp.unlink(missing_ok=True)   # Rest eines abgebrochenen Versuchs
+        with open(tmp, 'xb') as f:
+            f.write(bom + new_text.encode('utf-8'))
+            f.flush()
+            os.fsync(f.fileno())
+        g.load_config(tmp)
+        os.replace(tmp, path)
+    except g.Failure as exc:
+        raise ValueError(f'Neue config.toml waere ungueltig ({exc}); nichts geaendert.') from None
+    except OSError as exc:
+        raise ValueError(f'config.toml nicht schreibbar ({type(exc).__name__}); nichts geaendert.') from None
+    finally:
+        tmp.unlink(missing_ok=True)
+    return new_hosts
+
+
 def banner(level, text):
     return {'level': level, 'text': text}
 
@@ -194,6 +247,8 @@ class State:
         # Seiten, die nur per Weiterleitung aufloesbar waren: NUR im Arbeitsspeicher, nie gespeichert,
         # weg beim Beenden der Oberflaeche. Beschleunigt nur die Reihenfolge der Versuche.
         self.redirect_hosts = set()
+        # Neue VOE-Spiegel, die grab.py gemeldet hat (nur Hostnamen, nur im Speicher). Erlaubt wird erst per Klick.
+        self.voe_host_offers = []
         # "Gesamtlaufzeit berechnen": ab dann bekommen wartende Links ihre Dateigroesse (nur im Speicher).
         self.sizes_enabled = False
         self.size_batch = None     # BatchJob der laufenden Groessenabfrage
@@ -347,6 +402,30 @@ class State:
         if isinstance(host, str) and g.HOST_RE.fullmatch(host) and len(self.redirect_hosts) < 100:
             self.redirect_hosts.add(host)
 
+    def _ev_voe_host_offer(self, ev):
+        host = ev.get('host')
+        if (isinstance(host, str) and g.HOST_RE.fullmatch(host) and host not in self.config['voe_hosts']
+                and host not in self.voe_host_offers and len(self.voe_host_offers) < MAX_VOE_OFFERS):
+            self.voe_host_offers.append(host)
+
+    def allow_voe_host_locked(self, host):
+        """Klick auf "Freigeben": nur ein in dieser Sitzung von grab.py gemeldeter Host. Links, die daran
+        gescheitert sind, kommen wieder in die Titelsuche."""
+        if host not in self.voe_host_offers:
+            raise ValueError('Diese Domain wurde nicht angeboten.')
+        self.config['voe_hosts'] = add_voe_host(self.config_path, host)
+        self.voe_host_offers.remove(host)
+        retried = 0
+        for x in self.queue:
+            if x['status'] == 'failed' and (x.get('error') or {}).get('ident') == 'VOE_RESOLUTION_FAILED':
+                x.update(status='waiting', error=None, finished=None, title_state='pending')
+                retried += 1
+        if retried:
+            self.schedule_locked(titles=True)
+        self.banner = banner('good', f'{host} ist jetzt als VOE-Domain freigegeben.'
+                             + (f' {retried} Link(s) werden erneut versucht.' if retried else ''))
+        return retried
+
     def _ev_preview_start(self, ev):
         job = self.preview_batch
         idx, item = job.at(ev) if job is not None else (None, None)
@@ -383,7 +462,7 @@ class State:
             self.current['error'] = make_error(ev)
 
     _MAIN_EVENTS = {'check': _ev_check, 'phase': _ev_phase, 'progress': _ev_progress, 'title': _ev_title,
-                    'done': _ev_done, 'redirect_host': _ev_redirect_host, 'preview_start': _ev_preview_start,
+                    'done': _ev_done, 'redirect_host': _ev_redirect_host, 'voe_host_offer': _ev_voe_host_offer, 'preview_start': _ev_preview_start,
                     'preview': _ev_preview, 'error': _ev_error}
 
     def handle_event(self, ev):
@@ -416,7 +495,7 @@ class State:
             self.size_job['done'] = idx + 1
 
     _SIZE_EVENTS = {'check': lambda self, ev: self.set_check(ev.get('key'), ev.get('ok'), ev.get('detail')),
-                    'redirect_host': _ev_redirect_host, 'error': _size_ev_error,
+                    'redirect_host': _ev_redirect_host, 'voe_host_offer': _ev_voe_host_offer, 'error': _size_ev_error,
                     'size_start': _size_ev_size_start, 'size': _size_ev_size}
 
     def handle_size_event(self, ev):
@@ -447,7 +526,7 @@ class State:
             current = {k: v for k, v in self.current.items() if k != 'preview_marks'}
         return {'checks': self.checks, 'overall': overall, 'last_check': self.last_check,
                 'queue': [dict(item, display=display_name(item)) for item in self.queue], 'current': current,
-                'mode': self.mode, 'banner': self.banner, 'start_pending': self.start_after_preview,
+                'mode': self.mode, 'banner': self.banner, 'voe_host_offers': list(self.voe_host_offers), 'start_pending': self.start_after_preview,
                 'sizes_enabled': self.sizes_enabled, 'size_job': dict(self.size_job) if self.size_job else None, 'log': list(self.log)[-120:], 'history': history,
                 'storage_finished': str(self.storage / g.Store.OUTPUT_DIR), 'browser': self.config.get('ui_browser', g.BROWSER_AUTO),
                 'meta': UI_META,
@@ -851,6 +930,12 @@ def make_handler(state, token, debug=False):
                 return {'ok': True}
             if path == '/api/dismiss':
                 s.banner = None
+                return {'ok': True}
+            if path == '/api/voe-host/allow':
+                return {'ok': True, 'retried': s.allow_voe_host_locked(body.get('host'))}
+            if path == '/api/voe-host/ignore':
+                if body.get('host') in s.voe_host_offers:
+                    s.voe_host_offers.remove(body.get('host'))
                 return {'ok': True}
             return None
 

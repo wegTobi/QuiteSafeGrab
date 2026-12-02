@@ -22,6 +22,8 @@ VOE_REFERER = 'https://voe.sx/'   # Pflicht-Referer fuer VOE-Seiten und -Transfe
 # (EMBED_ID_RE). Bewusst nicht angeglichen - das wuerde aendern, welche Links als VOE gelten.
 VOE_ID_RE = '[a-z0-9]+'
 EMBED_ID_RE = '[A-Za-z0-9]+'
+# Hostname wie common.HOST_RE (nur Kleinbuchstaben, mit Punkt): nur solche werden zur Freigabe angeboten.
+HOST_NAME_RE = re.compile(r'(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}')
 
 # Schrittgrenzen, bewusst verschieden (Angleichen waere eine Verhaltensaenderung):
 MAX_PAGE_STEPS = 4   # resolve(): VOE-Seiten inkl. JavaScript-/Einbettungs-Sprung
@@ -61,13 +63,36 @@ def allowed_page(url, hosts, check_host=None):
     return url
 
 
+class UnknownVoeHost(ValueError):
+    """Eine konfigurierte VOE-Seite leitet auf einen nicht konfigurierten Host weiter (wohl ein neuer Spiegel).
+    Abgebrochen wird trotzdem; der Aufrufer bekommt nur den Hostnamen, damit der Nutzer ihn freigeben kann."""
+    def __init__(self, host):
+        super().__init__('VOE-Weiterleitung auf nicht konfigurierten Host')
+        self.host = host
+
+
+def next_page(url, hosts):
+    """Wie allowed_page fuer das naechste Ziel einer VOE-Seite. Sieht das Ziel wie eine VOE-Seite auf einem
+    neuen Host aus (HTTPS/443, Pfad /e/<id> oder /<id>), wird UnknownVoeHost ausgeloest."""
+    try:
+        return allowed_page(url, hosts)
+    except ValueError:
+        p = urllib.parse.urlsplit(url)
+        # Nur die schlichte Form https://<host>/<id> bzw. /e/<id>: kein Port, keine Anmeldedaten, keine Abfrage.
+        plain = isinstance(p.hostname, str) and url == f'https://{p.hostname}{p.path}'
+        if (plain and p.hostname not in hosts and HOST_NAME_RE.fullmatch(p.hostname)
+                and re.fullmatch(f'/(?:e/)?{EMBED_ID_RE}/?', p.path)):
+            raise UnknownVoeHost(p.hostname) from None
+        raise
+
+
 class Redirect(urllib.request.HTTPRedirectHandler):
     def __init__(self, hosts):
         super().__init__()
         self.hosts = hosts
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        allowed_page(newurl, self.hosts)
+        next_page(newurl, self.hosts)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -118,7 +143,7 @@ def resolve(url, hosts):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), Redirect(hosts))
     visited = set()
     for _ in range(MAX_PAGE_STEPS):
-        allowed_page(url, hosts)
+        next_page(url, hosts)
         if url in visited:
             raise ValueError('VOE-Weiterleitungsschleife')
         visited.add(url)
@@ -203,6 +228,10 @@ if __name__ == '__main__':
         if urllib.parse.urlsplit(start).hostname not in hosts:
             start = follow(start, hosts)
         print(json.dumps(resolve(start, hosts), ensure_ascii=False))
+    except UnknownVoeHost as exc:
+        # Nur der Hostname (keine Adresse, keine Kennung); grab.py bietet ihn zur Freigabe an.
+        print(f'VOE_UNKNOWN_HOST {exc.host}', file=sys.stderr)
+        sys.exit(4)
     except Exception:
         # Never include the signed address or response body in persistent output.
         print('VOE_RESOLUTION_FAILED: Aufloesung fehlgeschlagen (Hostliste/Seitenformat/Erreichbarkeit pruefen).', file=sys.stderr)

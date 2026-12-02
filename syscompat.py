@@ -14,6 +14,7 @@ import sys
 import time
 
 FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+FILE_ATTRIBUTE_NOT_CONTENT_INDEXED = 0x2000
 CREATE_NO_WINDOW = 0x08000000
 SYSTEM32 = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32'
 
@@ -50,6 +51,23 @@ def is_reparse_or_link(path):
     except OSError:
         return False
     return bool(getattr(st, 'st_file_attributes', 0) & FILE_ATTRIBUTE_REPARSE_POINT) or os.path.islink(path)
+
+
+def mark_not_indexed(path):
+    """Ordner/Datei von der Windows-Suche ausnehmen (Attribut I). Neue Dateien und Unterordner erben es.
+    Ohne das Attribut nimmt die Windows-Suche die Dateinamen (= Videotitel) in ihren Index auf.
+    Gibt False zurueck, wenn es nicht gesetzt werden konnte (z. B. FAT32/exFAT); nur Hygiene, kein Abbruch."""
+    try:
+        attrs = os.lstat(path).st_file_attributes
+        if attrs & FILE_ATTRIBUTE_NOT_CONTENT_INDEXED:
+            return True
+        if attrs & FILE_ATTRIBUTE_REPARSE_POINT:
+            return False   # SetFileAttributesW wuerde dem Ziel der Verknuepfung folgen
+        # Nur die fuer SetFileAttributesW erlaubten Bits uebernehmen: READONLY, HIDDEN, SYSTEM, ARCHIVE, TEMPORARY, OFFLINE.
+        keep = attrs & 0x1127
+        return bool(_k32.SetFileAttributesW(str(path), keep | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED))
+    except (OSError, AttributeError):
+        return False
 
 
 # --- Dateisperre
@@ -121,6 +139,8 @@ _k32.TerminateJobObject.restype = wintypes.BOOL
 _k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
 _k32.CloseHandle.restype = wintypes.BOOL
 _k32.CloseHandle.argtypes = [wintypes.HANDLE]
+_k32.SetFileAttributesW.restype = wintypes.BOOL
+_k32.SetFileAttributesW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 
