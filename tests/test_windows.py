@@ -399,6 +399,20 @@ class TestGuard(unittest.TestCase):
         self.assertIn('Selbsttest nicht moeglich', event['detail'])
         self.assertIn('WARNUNG: Netzsperre-Selbsttest nicht moeglich', out)
 
+    def test_private_vpn_address_only_hints_once(self):
+        """RFC-1918-Adresse am VPN-Adapter: einmal je Lauf ein ruhiger Hinweis, kein Abbruch, keine Pruefaenderung."""
+        self.assertTrue(winguard.is_rfc1918('10.2.0.2'))
+        self.assertTrue(winguard.is_rfc1918('172.31.255.1'))
+        self.assertFalse(winguard.is_rfc1918('172.32.0.1'))
+        self.assertFalse(winguard.is_rfc1918('100.64.0.1'))
+        self.assertFalse(winguard.is_rfc1918('kein'))
+        runner = FakeRunner(state_json())
+        with self.run_session() as out:
+            g.ensure_guard(runner, CONFIG)
+            runner.query = state_json(ad=adapters(lan='192.168.1.77'))
+            g.ensure_guard(runner, CONFIG)   # erneute volle Pruefung im selben Lauf
+        self.assertEqual(out.getvalue().count('Adresse ist privat (RFC 1918)'), 1)
+
     def test_open_firewall_in_selftest_stops(self):
         for line in ('SELFTEST {ip} OPEN:10060', 'SELFTEST {ip} OPEN:connected', ''):
             self.fails(FakeRunner(state_json(), selftest=line), 'FIREWALL_SELFTEST_FAILED')

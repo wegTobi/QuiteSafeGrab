@@ -172,6 +172,19 @@ def usable_ipv4(text):
     return str(ip)
 
 
+RFC1918 = tuple(ipaddress.IPv4Network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
+
+
+def is_rfc1918(text):
+    """Private IPv4-Adresse nach RFC 1918. Fuer VPN-Tunnel normal (Proton: 10.2.0.x), aber auch typisch
+    fuer Heimnetze - deshalb nur Hinweis, keine Sperre (usable_ipv4 laesst private Adressen bewusst zu)."""
+    try:
+        ip = ipaddress.IPv4Address(text)
+    except ValueError:
+        return False
+    return any(ip in net for net in RFC1918)
+
+
 def vpn_ipv4(adapters):
     return sorted({ip for a in adapters for ip in map(usable_ipv4, a['ipv4']) if ip})
 

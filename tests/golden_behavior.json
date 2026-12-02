@@ -327,7 +327,7 @@
      "ok": null
     }
    ],
-   "stdout": "WARNUNG: firewall_enforce = false - nur Adapterpruefung, keine erzwungene Netzsperre.\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nWARNUNG: firewall_enforce = false - nur Adapterpruefung, keine erzwungene Netzsperre.\n"
   },
   "log": [
    {
@@ -618,7 +618,7 @@
      "ok": null
     }
    ],
-   "stdout": "WARNUNG: Netzsperre-Selbsttest nicht moeglich - keine weitere lokale IPv4-Adresse neben dem VPN. Kein Abbruch; Regeln und Exit-IP-Pruefung schuetzen weiter.\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nWARNUNG: Netzsperre-Selbsttest nicht moeglich - keine weitere lokale IPv4-Adresse neben dem VPN. Kein Abbruch; Regeln und Exit-IP-Pruefung schuetzen weiter.\n"
   },
   "no_patterns": {
    "log": [],
@@ -656,7 +656,7 @@
      "failure": "FIREWALL_RULES_MISSING"
     }
    ],
-   "stdout": ""
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\n"
   },
   "selftest_open": {
    "log": [
@@ -706,9 +706,9 @@
      "failure": "FIREWALL_SELFTEST_FAILED"
     }
    ],
-   "stdout": ""
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\n"
   },
-  "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\n"
+  "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\n"
  },
  "media_size": {
   "head": {
@@ -1198,7 +1198,7 @@
     "185.159.157.10",
     "185.159.157.10"
    ],
-   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv4 vor Transfer: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv4 vor Transfer: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.10\nDNS: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\n"
   },
   "B_fallbacks": {
    "log": [
@@ -1784,7 +1784,7 @@
      "failure": "EXIT_IP_CHANGED"
     }
    ],
-   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 vor Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Transfer/Remux: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 vor Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Probe: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\nStatus-Fallback: Quelle ipapi.co (Mullvad nach drei Versuchen unbrauchbar).\nIPv4 nach Transfer/Remux: IP 185.159.157.10 | Switzerland | Proton AG | Quelle ipapi.co\nIPv6: kein Internetpfad nachgewiesen (kein Beleg fuer einen sicheren Pfad).\nDNS: sichtbar rekursiver Ausgang: 185.159.157.53\nDNS: IP 185.159.157.53 | CH | AS62371 Proton AG | Quelle ipinfo.io\n"
   },
   "C_home_country": {
    "log": [
@@ -1863,7 +1863,7 @@
     "code": 2,
     "failure": "HOME_COUNTRY_DETECTED"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Germany | Proton AG | Quelle am.i.mullvad.net\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Germany | Proton AG | Quelle am.i.mullvad.net\n"
   },
   "D_skip": {
    "log": [
@@ -2016,7 +2016,7 @@
     "code": 2,
     "failure": "IPV6_PATH_OPEN"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
   },
   "E_ipv6_open_force_True": {
    "log": [
@@ -2123,7 +2123,7 @@
     "code": 2,
     "failure": "IPV6_PATH_OPEN"
    },
-   "stdout": "Netzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
+   "stdout": "Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.\nNetzsperre: Selbsttest bestanden (1 von 1 Nicht-VPN-Adresse(n) nachweislich von der Firewall blockiert, Rest ohne Weg ins Netz).\nIPv4 Statuspruefung: IP 185.159.157.10 | Switzerland | Proton AG | Quelle am.i.mullvad.net\nIPv6: Internetpfad gefunden - IPv6 ist gesperrt, Abbruch.\n"
   },
   "json_request": [
    {

@@ -92,6 +92,8 @@ Für die Programme des Downloaders legt `qsgrab.cmd firewall apply` je eine ausg
 
 Vor jedem Prüfpunkt kontrolliert Quite Safe Grab Adapter, Regeln und Firewall-Profile. Beim ersten Start je VPN-Adresse folgt ein Selbsttest: Von jeder anderen lokalen Adresse aus muss ein Verbindungsversuch scheitern (blockiert, oder es gibt von dort keinen Weg ins Netz).
 
+**Einordnung – private VPN-Adresse:** Die Adresse des VPN-Adapters ist fast immer privat (RFC 1918, z. B. `10.2.0.2` bei Proton). Dieselben Bereiche (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) nutzen auch Heimnetze. Dass der erkannte Adapter eine private Adresse hat, beweist deshalb nichts – weder, dass es ein VPN ist, noch, dass der Verkehr durch den Tunnel geht. Quite Safe Grab weist einmal je Lauf darauf hin, sperrt aber nicht. Was tatsächlich schützt: die Firewallregel, die genau an diese Adresse gebunden ist (Verkehr von jeder anderen Adresse wird blockiert), und die Prüfung der Exit-IP, die Land und Anbieter der öffentlichen Adresse gegen die Vorgaben abgleicht (kein Heimanbieter, erwartetes Land).
+
 **Welche Dienste Quite Safe Grab fragt:** Die öffentliche IP und ihr Land/Anbieter kommen von `am.i.mullvad.net` (ersatzweise `ipapi.co`). Den DNS-Ausgang ermittelt eine DNS-Abfrage an Google (`o-o.myaddr.l.google.com`); Land/Anbieter dieser Adresse kommen von `ipapi.co`, bei Drosselung ersatzweise von `ipinfo.io`. Alle Abfragen laufen über das VPN, und keiner dieser Dienste erfährt, was du herunterlädst.
 
 Wichtige Hinweise:

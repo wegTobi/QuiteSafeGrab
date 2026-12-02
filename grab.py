@@ -460,6 +460,10 @@ def ensure_guard(runner, config):
         emit('check', key='vpn', ok=False, detail='Kein aktiver VPN-Adapter')
         fail(2, 'VPN_ADAPTER_MISSING', 'Kein aktiver VPN-Adapter gefunden (Proton verbinden, Kill-Switch aktivieren). Kein ungeschuetzter Fallback.')
     vpn_ips = winguard.vpn_ipv4(vpn)
+    if any(map(winguard.is_rfc1918, vpn_ips)):
+        warn_once('vpn_private', 'Hinweis: Die als VPN erkannte Adresse ist privat (RFC 1918). Das ist fuer VPN-Tunnel '
+                  'normal (Proton nutzt z. B. 10.2.0.x), beweist aber allein nichts - Heimnetze nutzen dieselben Bereiche. '
+                  'Es schuetzen die an diese Adresse gebundene Firewallregel und die Pruefung der Exit-IP.')
     _emit_vpn_ok(vpn, vpn_ips, ips_optional=True)
     if not enforce:
         warn_once('enforce', 'WARNUNG: firewall_enforce = false - nur Adapterpruefung, keine erzwungene Netzsperre.')
