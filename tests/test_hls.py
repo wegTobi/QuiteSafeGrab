@@ -17,6 +17,7 @@ CONFIG = g.load_config(Path(g.__file__).with_name('config.default.toml'))
 PRIVATE = {'192.168.1.10', '127.0.0.1', 'router.local'}
 MASTER = 'https://cdn.example/hls/master.m3u8?sig=geheim'
 REFERER = 'https://voe.sx/'
+ADDR = '93.184.216.34'      # Attrappe fuer die gepruefte DNS-Antwort (public_host)
 
 
 def ok(text, status='HTTP/1.1 200 OK'):
@@ -28,9 +29,17 @@ def media_playlist(*uris):
 
 
 def stdin_url(input_text):
-    """Adresse aus der curl-Konfiguration auf der Standardeingabe."""
-    assert input_text.startswith('url = "') and input_text.endswith('"\n')
-    return input_text[len('url = "'):-2]
+    """Adresse aus der curl-Konfiguration auf der Standardeingabe (erste Zeile; danach die Bindung resolve)."""
+    first = input_text.split('\n', 1)[0]
+    assert first.startswith('url = "') and first.endswith('"')
+    return first[len('url = "'):-1]
+
+
+def stdin_resolve(input_text):
+    """Bindung des Hostnamens an die gepruefte DNS-Antwort (curl --resolve) aus der Standardeingabe."""
+    lines = [line for line in input_text.splitlines() if line.startswith('resolve = ')]
+    assert len(lines) == 1, input_text
+    return lines[0][len('resolve = "'):-1]
 
 
 def transfer_ok(argv, kw):
@@ -48,6 +57,7 @@ class HlsTest(unittest.TestCase):
             self.checked.append(host)
             if host in PRIVATE:
                 raise ValueError('privat')
+            return [ADDR]
         self.enterContext(patch.object(g, 'public_host', public))
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
         self.work = temp_dir(self)
@@ -185,6 +195,54 @@ class HlsTest(unittest.TestCase):
         self.assertEqual(self.checked, ['cdn.example', 'cdn9.example'])
         to_private = g.Result(0, 'HTTP/1.1 302 Found\r\nLocation: https://router.local/x.m3u8\r\n\r\n')
         self.assertFails('HLS_HOST_PRIVATE', [to_private])
+
+    def test_fetch_pinned_to_checked_address_each_hop(self):
+        """DNS-Rebinding: curl loest nicht selbst neu auf, jeder Abruf/Schritt ist an die gepruefte Antwort gebunden."""
+        answers = {'cdn.example': ['93.184.216.34', '2606:2800:220:1::1'], 'cdn9.example': ['151.101.1.1']}
+
+        def public(host):
+            self.checked.append(host)
+            return answers[host]
+        moved = g.Result(0, 'HTTP/1.1 302 Found\r\nLocation: https://cdn9.example:8443/new/list.m3u8\r\n\r\n')
+        with patch.object(g, 'public_host', public):
+            runner = self.check([moved, ok(media_playlist('s.ts'))])
+        self.assertEqual(stdin_resolve(runner.calls[0][1]), 'cdn.example:443:93.184.216.34,[2606:2800:220:1::1]')
+        self.assertEqual(stdin_resolve(runner.calls[1][1]), 'cdn9.example:8443:151.101.1.1')
+        for argv, _ in runner.calls:
+            self.assertFalse(any('cdn' in str(a) or '93.184' in str(a) for a in argv))   # nichts davon in der Kommandozeile
+            self.assertNotIn('--resolve', argv)
+
+    def test_fetch_refused_when_not_pinnable(self):
+        for answer, media in ((None, MASTER), ([], MASTER), (['127.0.0.1'], MASTER),
+                              ([ADDR], 'https://cdn.example./hls/master.m3u8')):
+            with patch.object(g, 'public_host', lambda host, a=answer: a):
+                runner = ScriptedRunner([])
+                with self.assertRaises(g.Failure) as caught:
+                    g.check_hls(self.item(media), [media], runner, self.work)
+            self.assertEqual((caught.exception.code, caught.exception.ident), (4, 'HLS_HOST_PIN_FAILED'))
+            self.assertEqual(runner.calls, [])
+
+    def test_media_hosts_rechecked_after_checkpoint_each_attempt(self):
+        net = RecordingNet()
+        order = []
+        real = g.check_media_hosts
+
+        def recheck(item):
+            order.append(('media_hosts', list(net.calls)))
+            return real(item)
+        runner = ScriptedRunner([ok(media_playlist('a.ts')), g.Result(1, '', 'HTTP 416'),
+                                 ok(media_playlist('a.ts')), transfer_ok])
+        with patch.object(g, 'check_media_hosts', recheck):
+            g.transfer(self.item(), CONFIG, runner, net, self.work, '1.1.1.1')
+        self.assertEqual(order, [('media_hosts', ['IPv4 unmittelbar vor Transfer']),
+                                 ('media_hosts', ['IPv4 unmittelbar vor Transfer', 'IPv4 vor kompatiblem Retry'])])
+        # Private Videoquelle: Abbruch hinter dem Pruefpunkt, kein curl, kein yt-dlp
+        net, runner = RecordingNet(), ScriptedRunner([])
+        with self.assertRaises(g.Failure) as caught:
+            g.transfer(self.item('https://router.local/v.mp4'), CONFIG, runner, net, self.work, '1.1.1.1')
+        self.assertEqual((caught.exception.code, caught.exception.ident), (4, 'MEDIA_HOST_PRIVATE'))
+        self.assertEqual(net.calls, ['IPv4 unmittelbar vor Transfer'])
+        self.assertEqual(runner.calls, [])
 
     def test_detection(self):
         self.assertEqual(g.hls_manifests(self.item()), [MASTER])

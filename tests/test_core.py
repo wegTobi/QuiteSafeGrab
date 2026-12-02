@@ -75,6 +75,7 @@ class TestCore(unittest.TestCase):
             checked.append(host)
             if host in ('127.0.0.1', 'router.local'):
                 raise ValueError('privat')
+            return {'cdn.example': ['93.184.216.34'], 'cdn2.example': ['151.101.1.1', '2a04:4e42::1']}.get(host, ['8.8.8.8'])
 
         self.enterContext(patch.object(g, 'public_host', public))
         voe = {'voe': True, 'media': 'https://cdn.example/v.mp4?sig=geheim', 'referer': 'https://voe.sx/', 'info': None}
@@ -86,6 +87,9 @@ class TestCore(unittest.TestCase):
         self.assertIn('--head', argv)
         self.assertNotIn('geheim', ' '.join(map(str, argv)))          # signierte Adresse nicht in der Kommandozeile
         self.assertIn('sig=geheim', stdin)
+        # DNS-Rebinding: curl ist an die gepruefte Antwort gebunden (Standardeingabe, nicht Kommandozeile)
+        self.assertIn('\nresolve = "cdn.example:443:93.184.216.34"\n', stdin)
+        self.assertNotIn('--resolve', argv)
         # HEAD verweigert -> ein einzelnes Byte anfragen
         r = ScriptedRunner([g.Result(22, '', 'HTTP 405'), g.Result(0, 'HTTP/1.1 206\nContent-Range: bytes 0-0/9000\n')])
         self.assertEqual(g.media_size(voe, r, Path('.')), 9000)
@@ -96,6 +100,15 @@ class TestCore(unittest.TestCase):
                     g.Result(0, 'HTTP/1.1 200 OK\nContent-Length: 800\n')])
         self.assertEqual(g.media_size(voe, r, Path('.')), 800)
         self.assertEqual(checked, ['cdn.example', 'cdn2.example'])
+        # jeder Weiterleitungsschritt mit eigener Bindung an seine gepruefte Antwort
+        self.assertIn('resolve = "cdn.example:443:93.184.216.34"', r.calls[0][1])
+        self.assertIn('resolve = "cdn2.example:443:151.101.1.1,[2a04:4e42::1]"', r.calls[1][1])
+        # nicht bindbar (keine Antwort, Sonderzeichen, Punkt am Ende): kein Abruf
+        for media, answer in (('https://cdn.example/v.mp4', []), ('https://cdn.example./v.mp4', ['93.184.216.34'])):
+            r = ScriptedRunner([])
+            with patch.object(g, 'public_host', lambda h, a=answer: a):
+                self.assertIsNone(g.media_size(dict(voe, media=media), r, Path('.')))
+            self.assertEqual(r.calls, [])
         # Weiterleitung ins eigene Netz / auf den eigenen PC oder auf http: kein Abruf
         for target in ('https://127.0.0.1/x', 'https://router.local/x', 'http://cdn3.example/x'):
             r = ScriptedRunner([g.Result(0, f'HTTP/1.1 302 Found\nLocation: {target}\n')])
@@ -531,7 +544,7 @@ class TestCore(unittest.TestCase):
                 raw.write_bytes(b'valid')
                 (kw['cwd']/'result-path.txt').write_text(str(raw)+'\n')
                 return g.Result(0,'')
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, patch.object(g, 'public_host', lambda h: ['93.184.216.34']):
             g.transfer(item,CONFIG,Fake(),Net(),Path(d),'1.1.1.1')
         self.assertEqual(len(calls),2)
         self.assertEqual(calls[0],calls[1])
@@ -553,7 +566,7 @@ class TestCore(unittest.TestCase):
                 (work / 'result-path.txt').write_text(str(raw)+'\n')
                 return g.Result(0, '')
         item = {'voe': True, 'referer': 'https://voe.sx/', 'info': None, 'media': 'https://cdn.example/x.mp4?token=secret'}
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory() as d, patch.object(g, 'public_host', lambda h: ['93.184.216.34']):
             fake = Fake()
             g.transfer(item, CONFIG, fake, net, Path(d), '1.1.1.1')
         self.assertEqual(len(net.calls), 2)
@@ -650,6 +663,19 @@ class TestCore(unittest.TestCase):
             voe.public_host('127.0.0.1')
         with self.assertRaises(ValueError):
             voe.public_host('192.168.1.10')
+
+    def test_public_host_returns_checked_addresses(self):
+        def info(address):
+            return (0, 0, 0, '', (address, 443) if ':' not in address else (address, 443, 0, 0))
+        answer = [info('2606:2800:220:1::1'), info('93.184.216.34'), info('8.8.8.8'), info('93.184.216.34')]
+        with patch.object(voe.socket, 'getaddrinfo', return_value=answer):
+            self.assertEqual(voe.public_host('cdn.example'), ['8.8.8.8', '93.184.216.34', '2606:2800:220:1::1'])
+        # eine einzige lokale Adresse in der Antwort verwirft alles (wie bisher)
+        with patch.object(voe.socket, 'getaddrinfo', return_value=answer + [info('127.0.0.1')]), \
+             self.assertRaises(ValueError):
+            voe.public_host('cdn.example')
+        with patch.object(voe.socket, 'getaddrinfo', side_effect=OSError('nx')), self.assertRaises(ValueError):
+            voe.public_host('cdn.example')
 
     def test_preview_protects_order_and_passes_only_names(self):
         events=[]

@@ -379,6 +379,10 @@ def golden_network():
     return out
 
 
+# Attrappe fuer die gepruefte DNS-Antwort (public_host); curl wird daran gebunden (resolve).
+PINNED = '93.184.216.34'
+
+
 def golden_probe_transfer():
     out = {'ydl_common_voe': norm(g.ydl_common('https://voe.sx/')),
            'ydl_common_origin': norm(g.ydl_common(g.origin('https://site.example/watch/42?x=1'))),
@@ -413,12 +417,12 @@ def golden_probe_transfer():
                            'info': {'title': 'T', 'url': 'https://cdn.site.example/42.mp4'}}}
     for name, item in items.items():
         rec = Recorder()
-        with workdir() as work, contextlib.redirect_stdout(io.StringIO()):
+        with workdir() as work, contextlib.redirect_stdout(io.StringIO()), patch.object(g, 'public_host', lambda h: [PINNED]):
             raw = g.transfer(dict(item), CONFIG, ScriptedRunner(rec, [g.Result(1, '', 'HTTP 416'), second_ok]),
                              RecNet(rec), work, '185.159.157.10')
             out['transfer_' + name] = {'log': rec.result(), 'raw': norm(raw)}
     rec = Recorder()
-    with workdir() as work, contextlib.redirect_stdout(io.StringIO()):
+    with workdir() as work, contextlib.redirect_stdout(io.StringIO()), patch.object(g, 'public_host', lambda h: [PINNED]):
         try:
             g.transfer(dict(items['voe']), CONFIG, ScriptedRunner(rec, [g.Result(1, ''), g.Result(1, '')]),
                        RecNet(rec), work, '185.159.157.10')
@@ -447,6 +451,7 @@ def golden_media_size():
             rec.log.append({'public_host': host})
             if host in ('127.0.0.1',):
                 raise ValueError('privat')
+            return [PINNED]
 
         with workdir() as work, patch.object(g, 'public_host', public):
             size = g.media_size(dict(item), ScriptedRunner(rec, answers), work)
@@ -473,7 +478,7 @@ def golden_preview_sizes():
     for mode in ('preview', 'sizes'):
         rec = Recorder()
         with workdir() as work, patch.object(g, 'SESSION', g.Session()), patch.object(g, 'emit', rec.emit), \
-             patch.object(g, 'public_host', lambda h: None), contextlib.redirect_stdout(io.StringIO()) as stdout:
+             patch.object(g, 'public_host', lambda h: [PINNED]), contextlib.redirect_stdout(io.StringIO()) as stdout:
             code = getattr(g, mode)(CONFIG, runner_for(rec), RecNet(rec), FakeStore(work), list(urls))
         out[mode] = {'log': rec.result(), 'code': code, 'stdout': norm(stdout.getvalue())}
 
@@ -493,7 +498,7 @@ def golden_preview_sizes():
                 return self.ip
 
         with workdir() as work, patch.object(g, 'SESSION', g.Session()), patch.object(g, 'emit', rec.emit), \
-             patch.object(g, 'public_host', lambda h: None), contextlib.redirect_stdout(io.StringIO()):
+             patch.object(g, 'public_host', lambda h: [PINNED]), contextlib.redirect_stdout(io.StringIO()):
             try:
                 getattr(g, mode)(CONFIG, runner_for(rec), Net(rec), FakeStore(work), list(urls))
                 r = None

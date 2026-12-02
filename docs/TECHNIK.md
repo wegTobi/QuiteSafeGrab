@@ -101,6 +101,13 @@ Wichtige Hinweise:
 - `firewall_enforce = false` schaltet die Erzwingung ab (nur noch Adapterprüfung, mit Warnung bei jedem Start). Nicht empfohlen.
 - Gesperrt werden Programme, kein ganzer Netzbereich. Wer Administratorrechte hat, kann die Regeln ändern; gegen einen kompromittierten PC schützt das nicht.
 
+**Restrisiko DNS-Rebinding:** Bevor eine Videoquelle, eine HLS-Playlist oder ein Weiterleitungsziel abgerufen wird, löst Quite Safe Grab den Hostnamen auf und verweigert das Ziel, wenn auch nur eine Adresse lokal, privat oder reserviert ist. Ein präparierter DNS-Server könnte aber beim ersten Mal eine öffentliche Adresse und kurz darauf `127.0.0.1` liefern. Was dagegen getan ist und was nicht:
+
+- **Fest gebunden (curl):** Die Größenabfrage und die Prüfung der HLS-Playlists binden curl an genau die geprüften Adressen (`resolve` in der curl-Konfiguration auf der Standardeingabe, jeder Weiterleitungsschritt einzeln). curl fragt den DNS dann nicht noch einmal. Lässt sich ein Name nicht sicher binden, bricht Quite Safe Grab ab, statt ungebunden zu verbinden.
+- **Nur erneut geprüft (yt-dlp):** yt-dlp lässt sich nicht an geprüfte Adressen binden und löst die Namen selbst noch einmal auf. Deshalb prüft Quite Safe Grab alle Videoquellen hinter dem letzten Prüfpunkt, unmittelbar vor jedem yt-dlp-Versuch. Die Lücke zwischen dieser Prüfung und der Verbindung von yt-dlp bleibt – sie ist kurz, aber nicht null. Dasselbe gilt für Segmente und Schlüssel, die yt-dlp aus einer HLS-Playlist lädt.
+- **Nicht gebunden (VOE- und MixDrop-Auflösung):** Die Auflösung der Seiten läuft mit Python (`urllib`) und prüft Weiterleitungsziele vor jedem Schritt, bindet die Verbindung aber nicht an die geprüfte Adresse. Hier besteht dieselbe Lücke.
+- **Was die Firewall trotzdem garantiert:** Jede Verbindung läuft weiter über `python.exe` oder `curl.exe` und damit nur über die VPN-Adresse oder Loopback. Ziele im Heimnetz scheitern deshalb auch bei einem gelungenen Rebinding an der Firewall, und an der VPN-Sperre ändert sich nichts. Übrig bleiben als mögliche Ziele **Dienste auf diesem PC (Loopback)** und Adressen, die über den VPN-Tunnel selbst erreichbar sind (etwa das Gateway des VPN-Anbieters). Ein Angreifer bräuchte dafür die Kontrolle über den DNS-Eintrag einer Videoquelle und könnte dann eine Anfrage an einen solchen Dienst auslösen.
+
 ## Mehr Privatsphäre auf dem PC (optional)
 
 ```powershell

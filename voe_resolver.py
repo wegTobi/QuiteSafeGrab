@@ -141,7 +141,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def public_host(host):
-    """Nur oeffentliche Ziele: keine lokalen, privaten oder reservierten Adressen (auch nach DNS)."""
+    """Nur oeffentliche Ziele: keine lokalen, privaten oder reservierten Adressen (auch nach DNS).
+
+    Liefert die gepruefte DNS-Antwort als Liste von Adressen (IPv4 zuerst). curl bindet den Hostnamen
+    daran (--resolve, siehe grab.curl_target_config), damit zwischen Pruefung und Verbindung keine neue
+    DNS-Antwort (DNS-Rebinding, z. B. auf 127.0.0.1) zum Zug kommt. follow() nutzt den Rueckgabewert nicht."""
     try:
         infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     except OSError:
@@ -149,6 +153,7 @@ def public_host(host):
     addresses = {ipaddress.ip_address(info[4][0].split('%')[0]) for info in infos}
     if not addresses or not all(a.is_global for a in addresses):
         raise ValueError('Weiterleitung auf lokale/private Adresse verweigert')
+    return [str(a) for a in sorted(addresses, key=lambda a: (a.version, a))]
 
 
 def follow(url, hosts, check_host=public_host):

@@ -543,6 +543,39 @@ def curl_args(max_time, *, first=(), show_error=False, version=None):
             ([f'-{version}'] if version else []) + ['--proto', '=https'])
 
 
+_PIN_HOST = re.compile(r'[a-z0-9_-]+(?:\.[a-z0-9_-]+)*')
+
+
+def curl_target_config(url, addresses):
+    """curl-Konfiguration fuer die Standardeingabe: Zieladresse und Bindung des Hostnamens an die eben
+    gepruefte DNS-Antwort (public_host). Mit --resolve loest curl den Namen nicht selbst neu auf - eine
+    zweite DNS-Antwort (DNS-Rebinding auf 127.0.0.1) kommt so nicht zum Zug. Gebunden wird genau, was
+    geprueft wurde (IPv4 zuerst); ein reines IPv6-Ziel bleibt gebunden und scheitert dann an der Firewall.
+    Laesst sich der Name nicht sicher binden (Sonderzeichen, Punkt am Ende, keine Adressen): ValueError -
+    der Aufrufer bricht ab, statt ungebunden zu verbinden. Hostname und Adressen gehen nicht in die
+    Kommandozeile (wie die Adresse selbst)."""
+    p = urllib.parse.urlsplit(url)
+    host = p.hostname or ''
+    port = p.port or 443
+    lines = ['url = "' + url.replace('\\', '\\\\').replace('"', '\\"') + '"']
+    try:
+        ipaddress.ip_address(host)
+        literal = True          # IP-Adresse in der URL: curl loest nichts auf, nichts zu binden
+    except ValueError:
+        literal = False
+    if not literal:
+        if not addresses or not _PIN_HOST.fullmatch(host):
+            raise ValueError('Ziel nicht bindbar')
+        pins = []
+        for address in addresses:
+            ip = ipaddress.ip_address(address)
+            if not ip.is_global:
+                raise ValueError('Ziel nicht bindbar')
+            pins.append(f'[{ip}]' if ip.version == 6 else str(ip))
+        lines.append(f'resolve = "{host}:{port}:{",".join(pins)}"')
+    return '\n'.join(lines) + '\n'
+
+
 class Network:
     def __init__(self, config, runner, force=False, skip=False):
         self.c, self.r, self.force, self.skip = config, runner, force, skip
@@ -1049,9 +1082,13 @@ def transfer(item, config, runner, net, work, baseline):
                     fail(4, 'PARTIAL_UNSAFE', 'Unsicherer Teilstand.')
                 old.unlink()
         net.check('IPv4 unmittelbar vor Transfer' if not attempt else 'IPv4 vor kompatiblem Retry', baseline)
-        # Zwischen diesem Pruefpunkt und dem Transfer nur noch ein externer Vorbereitungsschritt: bei HLS
-        # die Playlist-Pruefung (curl, firewallgeschuetzt wie yt-dlp). Sie laeuft vor jedem Versuch, weil
-        # sich die Playlist bis zum Retry aendern kann. yt-dlp laedt die Playlist danach selbst noch einmal
+        # Hostpruefung der Videoquellen erst hier, hinter dem Pruefpunkt und vor jedem Versuch: yt-dlp kann
+        # nicht an eine gepruefte Adresse gebunden werden und loest selbst neu auf. So ist die Pruefung so nah
+        # wie moeglich am Transfer (Restrisiko DNS-Rebinding dazwischen, siehe docs/TECHNIK.md).
+        check_media_hosts(item)
+        # Danach nur noch ein externer Vorbereitungsschritt: bei HLS die Playlist-Pruefung (curl,
+        # firewallgeschuetzt wie yt-dlp, an die gepruefte DNS-Antwort gebunden). Sie laeuft vor jedem Versuch,
+        # weil sich die Playlist bis zum Retry aendern kann. yt-dlp laedt die Playlist danach selbst noch einmal
         # (Restrisiko: Server liefert dann eine andere Fassung).
         check_hls(item, manifests, runner, work)
         current = ydl_cmd(item.referer, extra, url, first=fast if not attempt else ())
@@ -1138,6 +1175,7 @@ class HlsCheck:
     def __init__(self, item, runner, work):
         self.item, self.r, self.work = item, runner, work
         self.hosts, self.cache, self.fetches = set(), {}, 0
+        self.addresses = {}     # Host -> gepruefte DNS-Antwort (fuer die curl-Bindung beim Playlist-Abruf)
 
     def host(self, url, playlist=False):
         host = _hls_https(url, playlist)
@@ -1146,9 +1184,10 @@ class HlsCheck:
             if len(self.hosts) > MAX_HLS_HOSTS:
                 fail(4, 'HLS_TOO_MANY_HOSTS', 'Zu viele verschiedene HLS-Quellen.')
             try:
-                public_host(host)
+                self.addresses[host] = public_host(host)
             except ValueError:
                 fail(4, 'HLS_HOST_PRIVATE', 'HLS-Quelle zeigt ins lokale Netz oder auf diesen PC - verweigert.')
+        return host
 
     def fetch(self, url):
         """Playlist laden; Weiterleitungen nur einzeln geprueft (HTTPS, oeffentlich) wie media_size.
@@ -1160,8 +1199,12 @@ class HlsCheck:
             fail(4, 'HLS_TOO_MANY_PLAYLISTS', 'Zu viele HLS-Playlists.')
         start = url
         for _ in range(MAX_SIZE_HOPS + 1):
-            self.host(url, playlist=True)
-            config_text = 'url = "' + url.replace('\\', '\\\\').replace('"', '\\"') + '"\n'
+            host = self.host(url, playlist=True)
+            # Jeder Abruf (auch jeder Weiterleitungsschritt) ist an die gepruefte DNS-Antwort gebunden.
+            try:
+                config_text = curl_target_config(url, self.addresses.get(host))
+            except ValueError:
+                fail(4, 'HLS_HOST_PIN_FAILED', 'HLS-Quelle laesst sich nicht an die gepruefte Adresse binden - verweigert.')
             argv = curl_args(15, first=['--include']) + ['--max-filesize', str(MAX_HLS_BYTES), '--user-agent', UA,
                                                           '--referer', self.item.referer, '--config', '-']
             r = self.r.run(argv, timeout=20, cwd=self.work, input_text=config_text)
@@ -1248,7 +1291,7 @@ def download(url, manual, config, runner, net, store):
         print('Name: ' + safe_text(item.name))
         emit('title', name=item.name)
         phase(PHASE_DOWNLOAD)
-        check_media_hosts(item)
+        # check_media_hosts laeuft in transfer() hinter dem Pruefpunkt, unmittelbar vor jedem yt-dlp-Versuch.
         raw = transfer(item, config, runner, net, work, baseline)
         phase(PHASE_REMUX)
         clean, extension = remux(raw, runner)
@@ -1394,10 +1437,10 @@ def media_size(item, runner, work):
         if p.scheme != 'https' or not p.hostname:
             return None
         try:
-            public_host(p.hostname)
+            # Jeder Schritt bekommt seine eigene Bindung an die eben gepruefte DNS-Antwort (--resolve).
+            config_text = curl_target_config(url, public_host(p.hostname))
         except ValueError:
             return None
-        config_text = 'url = "' + url.replace('\\', '\\\\').replace('"', '\\"') + '"\n'
         target = None
         for extra in (['--head'], ['--range', '0-0', '--dump-header', '-', '--output', os.devnull]):
             argv = curl_args(15, first=extra) + ['--user-agent', UA, '--referer', item.referer, '--config', '-']
