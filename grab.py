@@ -164,6 +164,8 @@ DOODSTREAM_HOSTS = ('dood.watch', 'doodstream.com', 'dood.to', 'dood.so', 'dood.
                     'doply.net', 'vide0.net', 'vvide0.com', 'd-s.io', 'dsvplay.com', 'myvidplay.com', 'playmogo.com')
 # Filemoon (filemoon_resolver.py). ResolveURL fuehrt nur noch filemoon.org; filemoon.sx auf Wunsch zusaetzlich.
 FILEMOON_HOSTS = ('filemoon.sx', 'filemoon.to', 'filemoon.org')
+# Firestream (firestream_resolver.py).
+FIRESTREAM_HOSTS = ('firestream.to', 'firestream.site', 'frstream.life')
 
 
 def load_config(path):
@@ -174,6 +176,7 @@ def load_config(path):
         # Fehlen in aelteren config.toml (setup.ps1 ueberschreibt sie nie) - dann Vorgabe.
         optional = {'ui_browser': 'auto', 'mixdrop_hosts': list(MIXDROP_HOSTS), 'streamtape_hosts': list(STREAMTAPE_HOSTS),
                     'doodstream_hosts': list(DOODSTREAM_HOSTS), 'filemoon_hosts': list(FILEMOON_HOSTS),
+                    'firestream_hosts': list(FIRESTREAM_HOSTS),
                     'voe_connections': VOE_CONNECTIONS_DEFAULT}
         if not required <= set(data) or set(data) - required - set(optional):
             raise ValueError('Fehlende oder unbekannte Konfigurationseintraege')
@@ -182,7 +185,7 @@ def load_config(path):
         if data['ui_browser'] not in UI_BROWSERS:
             raise ValueError('ui_browser muss "auto", "mullvad" oder "edge" sein')
         for key in ('home_country_names', 'blocked_orgs', 'allowed_patterns', 'voe_hosts', 'mixdrop_hosts', 'streamtape_hosts', 'doodstream_hosts',
-                    'filemoon_hosts'):
+                    'filemoon_hosts', 'firestream_hosts'):
             # blocked_orgs darf leer sein (Zusatzsicherung; den Schutz traegt die Heimatland-Pruefung).
             empty_ok = key == 'blocked_orgs'
             if not isinstance(data[key], list) or (not data[key] and not empty_ok) or any(not isinstance(x, str) or not x.strip() for x in data[key]):
@@ -1070,7 +1073,7 @@ def run_voe_resolver(url, config, runner, work):
 
 
 def run_host_resolver(url, config, runner, work, script, hosts_key, media_ok, referer_path=lambda path: path == '/',
-                      cookie_ok=None):
+                      cookie_ok=None, on_failure=None):
     """Eigener Prozess fuer einen Hoster-Baustein (nur Hosts aus config[hosts_key], kein JavaScript).
     None = Baustein gescheitert; ValueError = Ausgabe unbrauchbar. media_ok(zerlegte Medienadresse, hosts)
     entscheidet, ob die Adresse zum Dienst passt. Die Fehlerkennungen setzen die Aufrufer (als fester Text,
@@ -1078,6 +1081,8 @@ def run_host_resolver(url, config, runner, work, script, hosts_key, media_ok, re
     hosts = config[hosts_key]
     r = runner.run([sys.executable, '-I', str(APP / script), url, json.dumps(hosts)], timeout=120, cwd=work)
     if r.code != 0 or r.timed_out:
+        if on_failure is not None and not r.timed_out:
+            on_failure(r.err or '')   # darf mit eigener, verstaendlicher Meldung abbrechen
         return None
     try:
         info = json.loads(r.out)
@@ -1164,10 +1169,44 @@ def run_filemoon_resolver(url, config, runner, work):
     return info
 
 
+# Feste Form der Meldung des Bausteins; nur die Zahlen kommen von dort.
+FIRESTREAM_TOO_HARD_RE = re.compile(r'^FIRESTREAM_DIFFICULTY_TOO_HIGH: (Firestream verlangt eine Rechenaufgabe mit \d{1,6} '
+                                    r'Null-Bits \(Wert \d{1,12}\); Quite Safe Grab rechnet hoechstens \d{1,3} Bits '
+                                    r'\(4 Nullbytes\)\.)\r?$', re.M)
+
+
+FIRESTREAM_REJECTED_RE = re.compile(r'^FIRESTREAM_RESOLUTION_REJECTED: (Firestream lehnt die Aufloesung ab '
+                                    r'\(Schwierigkeit \d{1,12}, gedeutet als \d{1,3} Bits\))\r?$', re.M)
+
+
+def firestream_too_hard(err):
+    """Zu schwere Rechenaufgabe oder abgelehnte Aufloesung: verstaendliche Meldung mit der Schwierigkeit
+    (Rohwert und Deutung, damit falsche Feldnamen von falscher Deutung unterscheidbar bleiben)."""
+    m = FIRESTREAM_TOO_HARD_RE.search(err)
+    if m:
+        fail(4, 'FIRESTREAM_DIFFICULTY_TOO_HIGH', m.group(1))
+    m = FIRESTREAM_REJECTED_RE.search(err)
+    if m:
+        fail(4, 'FIRESTREAM_RESOLUTION_REJECTED', m.group(1))
+
+
+def run_firestream_resolver(url, config, runner, work):
+    # Der Baustein laesst nur Videoadressen auf Firestream-Domains (auch Subdomains) zu, die per DNS nur auf
+    # oeffentliche Adressen zeigen; hier wird die Domain noch einmal geprueft, check_media_hosts prueft danach erneut.
+    try:
+        info = run_host_resolver(url, config, runner, work, 'firestream_resolver.py', 'firestream_hosts',
+                                 lambda p, hosts: in_domains(p.hostname, hosts), on_failure=firestream_too_hard)
+    except ValueError:
+        fail(4, 'FIRESTREAM_RESOLUTION_INVALID', 'Firestream lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'FIRESTREAM_RESOLUTION_FAILED', 'Firestream-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
 # Zuordnung Hostliste -> Baustein (ein Host sollte nur in einer Liste stehen; sonst gilt die erste).
 HOST_RESOLVERS = (('mixdrop_hosts', run_mixdrop_resolver), ('streamtape_hosts', run_streamtape_resolver),
                   ('doodstream_hosts', run_doodstream_resolver),
-                  ('filemoon_hosts', run_filemoon_resolver))
+                  ('filemoon_hosts', run_filemoon_resolver), ('firestream_hosts', run_firestream_resolver))
 
 
 def link_title(url, manual, found, host_fallback=False):

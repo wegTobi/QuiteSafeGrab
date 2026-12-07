@@ -95,6 +95,18 @@
    "FILEMOON_RESOLUTION_INVALID": [
     4
    ],
+   "FIRESTREAM_DIFFICULTY_TOO_HIGH": [
+    4
+   ],
+   "FIRESTREAM_RESOLUTION_FAILED": [
+    4
+   ],
+   "FIRESTREAM_RESOLUTION_INVALID": [
+    4
+   ],
+   "FIRESTREAM_RESOLUTION_REJECTED": [
+    4
+   ],
    "FIREWALL_BLOCKS_VPN": [
     2
    ],

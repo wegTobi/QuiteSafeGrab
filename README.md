@@ -18,7 +18,7 @@ Ist der Schutz nicht da, lädt es nichts – *quite safe*: ziemlich sicher, aber
 
 > Lade nur Videos, die du laden darfst – zum Beispiel frei lizenzierte Filme oder eigene Aufnahmen.
 
-**Welche Links gehen?** Links von **VOE**, **MixDrop**, **Streamtape**, **DoodStream** und **Filemoon**, direkte Links auf Videodateien (zum Beispiel `.mp4` oder Streams im HLS-Format), Weiterleitungslinks, die auf VOE führen, und viele weitere Seiten, die das eingebaute [yt-dlp](https://github.com/yt-dlp/yt-dlp) kennt. YouTube ist bewusst nicht unterstützt.
+**Welche Links gehen?** Links von **VOE**, **MixDrop**, **Streamtape**, **DoodStream**, **Filemoon** und **Firestream**, direkte Links auf Videodateien (zum Beispiel `.mp4` oder Streams im HLS-Format), Weiterleitungslinks, die auf VOE führen, und viele weitere Seiten, die das eingebaute [yt-dlp](https://github.com/yt-dlp/yt-dlp) kennt. YouTube ist bewusst nicht unterstützt.
 
 <br>
 
