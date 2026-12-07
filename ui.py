@@ -491,6 +491,10 @@ class State:
         size = ev.get('bytes')
         ok = isinstance(size, int) and not isinstance(size, bool) and 0 < size < 2 ** 50
         item.update(expected_size=size if ok else None, size_state='ok' if ok else 'unknown')
+        # Aufloesung/Bitrate vorab (nur plausible Zahlen; sonst keine Angabe)
+        height, kbps = ev.get('height'), ev.get('kbps')
+        item['expected_height'] = height if ok and isinstance(height, int) and not isinstance(height, bool) and 16 <= height <= 16384 else None
+        item['expected_kbps'] = kbps if ok and isinstance(kbps, int) and not isinstance(kbps, bool) and 1 <= kbps <= 1_000_000 else None
         if self.size_job is not None:
             self.size_job['done'] = idx + 1
 

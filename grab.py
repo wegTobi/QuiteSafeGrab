@@ -19,6 +19,7 @@ import re
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -1256,6 +1257,8 @@ class Item:
     info: dict | None = dataclasses.field(default=None, repr=False)   # yt-dlp-Infodaten (--load-info-json)
     # Nur Filemoon: Sitzungs-Cookie, nur im Speicher, nur per stdin an yt-dlp (nie Befehlszeile/Festplatte/Ausgabe).
     cookie: str | None = dataclasses.field(default=None, repr=False)
+    # Letzte Videoadresse nach den Weiterleitungen (media_size merkt sie fuer media_probe); nur im Speicher.
+    size_url: str | None = dataclasses.field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         # Ein Fehler beim Sammeln (z. B. unbrauchbare Formatliste) tritt wie bisher erst in check_media_hosts auf,
@@ -1965,11 +1968,183 @@ def media_size(item, runner, work):
                 break
             size = _header_size(r.out)
             if size:
+                item.size_url = url
                 return size
         if not target:
             return None
         url = target
     return None
+
+
+# --- Aufloesung und Bitrate vorab (Groessenabfrage): nur der MP4-Kopfbereich (moov), nie die ganze Datei ---------
+PROBE_FIRST = 64 * 1024               # erster Abruf: genug fuer die obersten Atome
+PROBE_MOOV_MAX = 16 * 1024 * 1024     # groesserer Kopfbereich: nicht lesen (Schutz vor absurden Angaben)
+PROBE_HOPS = 6                        # Spruenge ueber grosse Atome (z. B. mdat) bis zum moov
+PROBE_SKIP_OK = {b'ftyp', b'free', b'skip', b'wide', b'mdat', b'pnot', b'uuid', b'junk'}
+
+
+def mp4_atoms(data, base):
+    """Oberste MP4-Atome in data (ab Dateiposition base): [(Typ, Position, Groesse, Kopflaenge)]. Groesse None =
+    'bis zum Dateiende' (size 0) oder unlesbar; danach bricht die Liste ab."""
+    atoms, pos = [], 0
+    while pos + 8 <= len(data):
+        size, kind = struct.unpack('>I4s', data[pos:pos + 8])
+        header = 8
+        if size == 1:
+            if pos + 16 > len(data):
+                break
+            size, header = struct.unpack('>Q', data[pos + 8:pos + 16])[0], 16
+        if size == 0 or size < header:
+            atoms.append((kind, base + pos, None, header))
+            break
+        atoms.append((kind, base + pos, size, header))
+        pos += size
+    return atoms
+
+
+def _fetch_range(item, url, start, end, total, runner, work):
+    """Bytes start..end (einschliesslich) der Videodatei per curl-Range (wie media_size: nur HTTPS, an die eben
+    gepruefte DNS-Antwort gebunden, Adresse per Standardeingabe). Ohne 206 oder mit abweichender Content-Range
+    (Server ignoriert Range) gilt das Ergebnis nicht - --max-filesize verhindert, dass dann die ganze Datei kommt."""
+    p = urllib.parse.urlsplit(url)
+    if p.scheme != 'https' or not p.hostname:
+        return None
+    end = min(end, total - 1)
+    if start > end:
+        return None
+    wanted = end - start + 1
+    try:
+        config_text = curl_target_config(url, public_host(p.hostname))
+    except ValueError:
+        return None
+    target = work / 'probe.part'
+    try:
+        argv = curl_args(25, first=['--range', f'{start}-{end}', '--dump-header', '-', '--output', str(target),
+                                    '--max-filesize', str(wanted)]) + ['--user-agent', UA, '--referer', item.referer, '--config', '-']
+        r = runner.run(argv, timeout=30, cwd=work, input_text=config_text)
+        if r.code != 0 or r.timed_out:
+            return None
+        lines = r.out.splitlines()
+        status = lines[0].split() if lines else []
+        crange = None
+        for line in lines:
+            name, _, value = line.partition(':')
+            if name.strip().lower() == 'content-range':
+                crange = _content_range(value)
+        if len(status) < 2 or status[1] != '206' or crange is None or crange[0] != start or crange[1] != end or crange[2] != total:
+            return None
+        if not target.is_file() or target.is_symlink() or target.stat().st_size != wanted:
+            return None
+        return target.read_bytes()
+    finally:
+        target.unlink(missing_ok=True)
+
+
+def mp4_header(item, url, total, runner, work):
+    """ftyp + moov einer MP4 ueber ein oder zwei kleine Range-Abrufe (moov vorn oder hinten); sonst None."""
+    chunk = _fetch_range(item, url, 0, PROBE_FIRST - 1, total, runner, work)
+    if chunk is None:
+        return None
+    offset, ftyp = 0, b''
+    for _ in range(PROBE_HOPS):
+        nxt = None
+        for kind, pos, size, header in mp4_atoms(chunk, offset):
+            if kind == b'moov':
+                if size is None or size > PROBE_MOOV_MAX or pos + size > total:
+                    return None
+                if pos + size - offset <= len(chunk):
+                    moov = chunk[pos - offset:pos - offset + size]
+                else:
+                    moov = _fetch_range(item, url, pos, pos + size - 1, total, runner, work)
+                    if moov is None or len(moov) != size:
+                        return None
+                return ftyp + moov
+            if kind not in PROBE_SKIP_OK or size is None:
+                return None
+            if kind == b'ftyp' and offset == 0 and pos + size <= len(chunk):
+                ftyp = chunk[pos:pos + size]
+            nxt = pos + size
+        if nxt is None or nxt >= total:
+            return None
+        offset = nxt
+        chunk = _fetch_range(item, url, offset, offset + PROBE_FIRST - 1, total, runner, work)
+        if chunk is None:
+            return None
+    return None
+
+
+RESOLUTION_STEPS = (144, 240, 360, 480, 576, 720, 1080, 1440, 2160, 4320)
+
+
+def resolution_step(height, width=None):
+    """Uebliche Stufe (480, 720, 1080 ...): Breitbild mit schwarzen Balken (1280x534) zaehlt als 720p, daher
+    zaehlt das Groessere aus Hoehe und der 16:9-Hoehe der Breite. Ausserhalb jeder Stufe: naechste Stufe."""
+    if not isinstance(height, int) or isinstance(height, bool) or not 16 <= height <= 16384:
+        return None
+    wide = round(width * 9 / 16) if isinstance(width, int) and not isinstance(width, bool) and 16 <= width <= 32768 else 0
+    value = max(height, wide)
+    return min(RESOLUTION_STEPS, key=lambda step: (abs(step - value), step))
+
+
+def _probe_result(height, kbps, width=None):
+    """Plausibilitaet: sonst ist die Angabe unbrauchbar (None)."""
+    out = {}
+    step = resolution_step(height, width)
+    if step:
+        out['height'] = step
+    if isinstance(kbps, (int, float)) and not isinstance(kbps, bool) and 1 <= kbps <= 1_000_000:
+        out['kbps'] = int(round(kbps))
+    return out
+
+
+def media_probe(item, size, runner, work):
+    """Aufloesung (Hoehe) und mittlere Bitrate (kbit/s) ohne Download: aus den yt-dlp-Angaben oder aus dem
+    MP4-Kopfbereich. Liefert {} bei HLS, anderen Containern oder jedem Fehler - die Groesse bleibt davon unberuehrt.
+    Nur ein Sicherheitsabbruch (Exit 2) geht weiter. Der Kopfbereich liegt nur kurz im Arbeitsordner."""
+    item = as_item(item)
+    try:
+        info = item.info
+        if info is not None:
+            formats = info.get('requested_formats') or [info]
+            sized = [(f.get('height'), f.get('width')) for f in formats if f.get('height')]
+            rates = [f.get('tbr') for f in formats]
+            kbps = sum(rates) if rates and all(isinstance(x, (int, float)) for x in rates) else None
+            best = max(sized, key=lambda hw: hw[0]) if sized else (None, None)
+            return _probe_result(best[0], kbps, best[1])
+        url = item.size_url
+        if not url or not size or '.m3u8' in urllib.parse.urlsplit(url).path.lower():
+            return {}
+        header = mp4_header(item, url, size, runner, work)
+        if header is None:
+            return {}
+        probe_file = work / 'probe-head.mp4'
+        try:
+            probe_file.write_bytes(header)
+            r = runner.run([FFPROBE, '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                            'stream=width,height,bit_rate:format=duration', '-of', 'json', str(probe_file)], timeout=30, cwd=work)
+        finally:
+            probe_file.unlink(missing_ok=True)
+        data = json.loads(r.out)
+        stream = (data.get('streams') or [{}])[0]
+        seconds = float(data.get('format', {}).get('duration') or 0)
+        # Gesamtbitrate = Dateigroesse / Dauer (die Streamangabe fehlt oft); sonst die des Videostroms.
+        kbps = size * 8 / seconds / 1000 if seconds > 0 else (float(stream['bit_rate']) / 1000 if stream.get('bit_rate') else None)
+        return _probe_result(stream.get('height'), kbps, stream.get('width'))
+    except Failure as exc:
+        reraise_if_fatal(exc)
+        return {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, struct.error):
+        return {}
+
+
+def format_probe(probe):
+    parts = []
+    if probe.get('height'):
+        parts.append(f"{probe['height']}p")
+    if probe.get('kbps'):
+        k = probe['kbps']
+        parts.append(f'{k / 1000:.1f} Mbit/s'.replace('.', ',') if k >= 1000 else f'{k} kbit/s')
+    return ', '.join(parts)
 
 
 def sizes(config, runner, net, store, urls):
@@ -1983,15 +2158,19 @@ def sizes(config, runner, net, store, urls):
             print(f'Groesse {i+1}/{len(urls)}...')
 
         def size_of(i, url):
-            return media_size(resolve_item(url, None, config, runner, net, work, baseline), runner, work)
-        for i, size, exc in for_each_link(urls, net, baseline, ('IPv4 vor Groessen-Eintrag', 'IPv4 nach Groessenabfrage'),
-                                          announce, size_of):
+            item = resolve_item(url, None, config, runner, net, work, baseline)
+            size = media_size(item, runner, work)
+            return size, media_probe(item, size, runner, work)
+        for i, result, exc in for_each_link(urls, net, baseline, ('IPv4 vor Groessen-Eintrag', 'IPv4 nach Groessenabfrage'),
+                                            announce, size_of):
             if exc is not None:
                 print(f'{i+1}. Groesse unbekannt: ' + safe_text(exc))
                 emit('size', index=i, bytes=None)
                 continue
-            print(f'{i+1}. Groesse: ' + (f'{size / 1024**2:.0f} MB' if size else 'unbekannt'))
-            emit('size', index=i, bytes=size)
+            size, probe = result
+            extra = format_probe(probe)
+            print(f'{i+1}. Groesse: ' + (f'{size / 1024**2:.0f} MB' if size else 'unbekannt') + (f' ({extra})' if extra else ''))
+            emit('size', index=i, bytes=size, **probe)
     emit('sized', total=len(urls))
     return 0
 

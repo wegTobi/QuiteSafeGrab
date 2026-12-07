@@ -2483,6 +2483,39 @@
      "timeout": 20
     },
     {
+     "cwd": "<WORK>",
+     "input_text": "url = \"https://cdn.example/v.mp4?sig=geheim\"\nresolve = \"cdn.example:443:93.184.216.34\"\n",
+     "run": [
+      "<CURL>",
+      "--range",
+      "0-65535",
+      "--dump-header",
+      "-",
+      "--output",
+      "<WORK>\\probe.part",
+      "--max-filesize",
+      "65536",
+      "--disable",
+      "--silent",
+      "--fail",
+      "--max-time",
+      "25",
+      "--connect-timeout",
+      "5",
+      "--noproxy",
+      "*",
+      "--proto",
+      "=https",
+      "--user-agent",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+      "--referer",
+      "https://voe.sx/",
+      "--config",
+      "-"
+     ],
+     "timeout": 30
+    },
+    {
      "bytes": 5000000,
      "emit": "size",
      "index": 0
@@ -2622,6 +2655,39 @@
       "-"
      ],
      "timeout": 20
+    },
+    {
+     "cwd": "<WORK>",
+     "input_text": "url = \"https://cdn.example/v.mp4?sig=geheim\"\nresolve = \"cdn.example:443:93.184.216.34\"\n",
+     "run": [
+      "<CURL>",
+      "--range",
+      "0-65535",
+      "--dump-header",
+      "-",
+      "--output",
+      "<WORK>\\probe.part",
+      "--max-filesize",
+      "65536",
+      "--disable",
+      "--silent",
+      "--fail",
+      "--max-time",
+      "25",
+      "--connect-timeout",
+      "5",
+      "--noproxy",
+      "*",
+      "--proto",
+      "=https",
+      "--user-agent",
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+      "--referer",
+      "https://voe.sx/",
+      "--config",
+      "-"
+     ],
+     "timeout": 30
     },
     {
      "bytes": 5000000,

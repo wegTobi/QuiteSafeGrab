@@ -372,6 +372,14 @@ function renderQueue(st) {
     const live = item.status === 'running' && st.current && st.current.id === item.id ? parseSize(st.current.total) : null;
     const size = (item.size_state === 'ok' && item.expected_size) || (item.status === 'running' && (item.expected_size || live));
     if (size) sub.append(el('span', 'tag size-tag', bytes(size, size >= 1024 ** 3 ? 1 : 0)));
+    // Auflösung und Bitrate aus der Größenabfrage (nur wenn bekannt); unter 720p in Warnfarbe
+    if (item.size_state === 'ok' && item.expected_height) {
+      sub.append(el('span', 'tag size-tag' + (item.expected_height < 720 ? ' low-res' : ''), item.expected_height + 'p'));
+    }
+    if (item.size_state === 'ok' && item.expected_kbps) {
+      const k = item.expected_kbps;
+      sub.append(el('span', 'tag size-tag', k >= 1000 ? (k / 1000).toFixed(1).replace('.', ',') + ' Mbit/s' : k + ' kbit/s'));
+    }
     main.append(sub);
     if (item.error) main.append(el('div', 'item-err', (item.error.ident ? item.error.ident + ': ' : '') + item.error.message));
     const actions = el('div', 'item-actions');
