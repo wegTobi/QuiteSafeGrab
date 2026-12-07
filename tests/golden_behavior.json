@@ -77,6 +77,12 @@
    "DOWNLOAD_OUTPUT_INVALID": [
     4
    ],
+   "DR0PSTREAM_RESOLUTION_FAILED": [
+    4
+   ],
+   "DR0PSTREAM_RESOLUTION_INVALID": [
+    4
+   ],
    "EXIT_IP_CHANGED": [
     2
    ],

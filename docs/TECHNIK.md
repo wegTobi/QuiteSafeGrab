@@ -87,6 +87,7 @@ Exitcodes: 0 Erfolg · 1 Eingabe/Konfiguration/Abbruch · 2 Netzwerk/VPN (Sicher
 | `FILEMOON_RESOLUTION_FAILED` | Video gelöscht, Prüfseite (wird nicht umgangen) oder neue Domain: in `filemoon_hosts` ergänzen. Filemoon ist der einzige Dienst, der ein Sitzungs-Cookie der Seite nutzt – nur im Speicher, nur für Filemoon-Adressen, an yt-dlp und an die HLS-Playlist-Prüfung (curl) nur über die Standardeingabe und nur für den Host der Videoadresse. |
 | `FIRESTREAM_RESOLUTION_FAILED` | Video gelöscht, Firestream hat seine Schnittstelle geändert, verlangt zusätzliche Angaben (werden nicht vorgetäuscht, siehe unten) oder nutzt eine neue Domain: in `firestream_hosts` ergänzen. |
 | `FIRESTREAM_DIFFICULTY_TOO_HIGH` | Firestream verlangt eine schwerere Rechenaufgabe, als Quite Safe Grab rechnet (mehr als 32 Bits); die Meldung nennt den Wert. Wird nicht umgangen – später erneut versuchen. |
+| `DR0PSTREAM_RESOLUTION_FAILED` | Video gelöscht, dr0pstream zeigt eine Prüfseite (Captcha/Turnstile; wird nicht umgangen), hat das Formular der Downloadseite geändert oder nutzt eine neue Domain: in `dr0pstream_hosts` ergänzen. |
 | `FIRESTREAM_RESOLUTION_REJECTED` | Firestream hat die Auflösung abgelehnt (`ok: false`). Die Meldung nennt den Rohwert der Schwierigkeit und die Deutung (zum Beispiel „Schwierigkeit 5, gedeutet als 5 Bits“): So lässt sich später unterscheiden, ob Feldnamen oder Deutung nicht stimmen. |
 | `COOKIE_SCOPE_INVALID` | Ein Sitzungs-Cookie hätte an eine Nicht-Filemoon-Adresse gehen sollen. Der Transfer wird verweigert. |
 | `HOME_COUNTRY_DETECTED` / `BLOCKED_ORG` | Verkehr läuft sichtbar nicht über das VPN. Nicht weiter benutzen, VPN prüfen. |
@@ -119,7 +120,7 @@ Wichtige Hinweise:
 
 - **Fest gebunden (curl):** Die Größenabfrage und die Prüfung der HLS-Playlists binden curl an genau die geprüften Adressen (`resolve` in der curl-Konfiguration auf der Standardeingabe, jeder Weiterleitungsschritt einzeln). curl fragt den DNS dann nicht noch einmal. Lässt sich ein Name nicht sicher binden, bricht Quite Safe Grab ab, statt ungebunden zu verbinden.
 - **Nur erneut geprüft (yt-dlp):** yt-dlp lässt sich nicht an geprüfte Adressen binden und löst die Namen selbst noch einmal auf. Deshalb prüft Quite Safe Grab alle Videoquellen hinter dem letzten Prüfpunkt, unmittelbar vor jedem yt-dlp-Versuch. Die Lücke zwischen dieser Prüfung und der Verbindung von yt-dlp bleibt – sie ist kurz, aber nicht null. Dasselbe gilt für Segmente und Schlüssel, die yt-dlp aus einer HLS-Playlist lädt.
-- **Nicht gebunden (Auflösung von VOE, MixDrop, Streamtape, DoodStream, Filemoon, Firestream; paralleler VOE-Download):** Diese Schritte laufen mit Python (`urllib`) und prüfen Ziel und Weiterleitungsziele vor jedem Schritt, binden die Verbindung aber nicht an die geprüfte Adresse. Hier besteht dieselbe Lücke.
+- **Nicht gebunden (Auflösung von VOE, MixDrop, Streamtape, DoodStream, Filemoon, Firestream, dr0pstream; paralleler VOE-Download):** Diese Schritte laufen mit Python (`urllib`) und prüfen Ziel und Weiterleitungsziele vor jedem Schritt, binden die Verbindung aber nicht an die geprüfte Adresse. Hier besteht dieselbe Lücke.
 - **Was die Firewall trotzdem garantiert:** Jede Verbindung läuft weiter über `python.exe` oder `curl.exe` und damit nur über die VPN-Adresse oder Loopback. Ziele im Heimnetz scheitern deshalb auch bei einem gelungenen Rebinding an der Firewall, und an der VPN-Sperre ändert sich nichts. Übrig bleiben als mögliche Ziele **Dienste auf diesem PC (Loopback)** und Adressen, die über den VPN-Tunnel selbst erreichbar sind (etwa das Gateway des VPN-Anbieters). Ein Angreifer bräuchte dafür die Kontrolle über den DNS-Eintrag einer Videoquelle und könnte dann eine Anfrage an einen solchen Dienst auslösen.
 
 ### Firestream
@@ -133,6 +134,20 @@ Firestream gibt die Videoadresse erst nach einer kleinen Rechenaufgabe heraus (P
 5. Aus der Antwort zählt nur eine HTTPS-Adresse (Port 443) auf einer Firestream-Domain oder deren Subdomain, die per DNS nur auf öffentliche Adressen zeigt, mit `.mp4` oder `.m3u8`. **MP4 zuerst**; nur wenn die Seite `isOriginalBrowserPlayable = true` meldet, die Videoliste (HLS) zuerst. Bei `false` (Original nicht direkt im Browser abspielbar) wird also die MP4-Fassung geladen.
 
 Keine Cookies, keine Daten auf der Festplatte; Token und Adresse gehen nur über die Pipe an `grab.py`. Jede unbekannte Antwortform endet mit Exitcode 4.
+
+### dr0pstream (Dropload)
+
+`dr0pstream_resolver.py` liest die Downloadseite wie ein Browser, ohne JavaScript (Stand der Prüfung: 07.12.2026):
+
+1. `GET /d/<code>` (`/e/<code>` wird auf `/d/<code>` umgestellt; der Code kann ein Anhängsel `_<modus>` tragen). Die Seite enthält ein POST-Formular mit leerem `action` und genau vier versteckten Feldern: `op=download_orig`, `id`, `mode`, `hash`. Alles andere (andere Felder, andere Form, ein Ziel außerhalb der Downloadseite) endet mit Exitcode 4.
+2. `POST` dieser Felder (urlencoded) an die Downloadseite selbst, Referer = Downloadseite. Die Antwort enthält genau einen Link „Direct Download Link“ auf den Videoserver (signiert, an die IP gebunden, einige Stunden gültig). Er wird nur auf HTTPS (Port 443) und öffentliche Adressen geprüft, nicht gegen die Hostliste: der Videoserver liegt auf einer fremden Domain.
+3. Titel und Größe stehen im Knopftext der Downloadseite; fehlt der Titel, kommt er aus `<title>` (nicht aus dem allgemeinen Seitennamen), sonst aus dem Dateinamen der Adresse.
+
+Zeigt die Seite stattdessen eine Captcha-/Turnstile-Prüfung, wird sie nicht umgangen (Exitcode 4). Die frühere Annahme (`?op=download1` ohne Felder, `sources: [{file: …}]`) hat sich bei der Prüfung als falsch erwiesen und wird nicht benutzt. **IP-Bindung:** Die Adresse ist an die IP gebunden, die sie abgerufen hat, und nur einige Stunden gültig (bei der Prüfung: vier). Auflösung und Download müssen deshalb aus derselben VPN-Sitzung kommen. Wechselt die Exit-IP dazwischen (zum Beispiel weil Proton die Verbindung neu aufbaut), ist eine schon aufgelöste Adresse wertlos: der Download scheitert, und der Link muss neu aufgelöst werden. Bei VOE ist die Zeitabhängigkeit ähnlich, die IP-Bindung ist hier neu.
+
+Der geprüfte Ablauf wurde an einem kommerziellen Beispiel gemessen; für eigene Proben einen freien Upload verwenden.
+
+Keine Cookies, keine Daten auf der Festplatte; die Adresse geht nur über die Pipe an `grab.py`.
 
 ## Mehr Privatsphäre auf dem PC (optional)
 

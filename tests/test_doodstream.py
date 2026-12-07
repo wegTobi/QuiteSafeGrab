@@ -190,7 +190,7 @@ class TestConfig(unittest.TestCase):
 
     def test_every_host_list_has_its_resolver(self):
         self.assertEqual([key for key, run in g.HOST_RESOLVERS], ['mixdrop_hosts', 'streamtape_hosts', 'doodstream_hosts',
-                          'filemoon_hosts', 'firestream_hosts'])
+                          'filemoon_hosts', 'firestream_hosts', 'dr0pstream_hosts'])
         lists = [set(CONFIG[key]) for key, run in g.HOST_RESOLVERS] + [set(CONFIG['voe_hosts'])]
         for i, a in enumerate(lists):
             for b in lists[i + 1:]:

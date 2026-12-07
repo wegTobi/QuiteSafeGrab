@@ -166,6 +166,8 @@ DOODSTREAM_HOSTS = ('dood.watch', 'doodstream.com', 'dood.to', 'dood.so', 'dood.
 FILEMOON_HOSTS = ('filemoon.sx', 'filemoon.to', 'filemoon.org')
 # Firestream (firestream_resolver.py).
 FIRESTREAM_HOSTS = ('firestream.to', 'firestream.site', 'frstream.life')
+# dr0pstream/Dropload (dr0pstream_resolver.py): gleiche Codebasis, Schwesterdomains.
+DR0PSTREAM_HOSTS = ('dr0pstream.com', 'dropload.io', 'dropload.co', 'dropload.tv', 'dropload.pro')
 
 
 def load_config(path):
@@ -176,7 +178,7 @@ def load_config(path):
         # Fehlen in aelteren config.toml (setup.ps1 ueberschreibt sie nie) - dann Vorgabe.
         optional = {'ui_browser': 'auto', 'mixdrop_hosts': list(MIXDROP_HOSTS), 'streamtape_hosts': list(STREAMTAPE_HOSTS),
                     'doodstream_hosts': list(DOODSTREAM_HOSTS), 'filemoon_hosts': list(FILEMOON_HOSTS),
-                    'firestream_hosts': list(FIRESTREAM_HOSTS),
+                    'firestream_hosts': list(FIRESTREAM_HOSTS), 'dr0pstream_hosts': list(DR0PSTREAM_HOSTS),
                     'voe_connections': VOE_CONNECTIONS_DEFAULT}
         if not required <= set(data) or set(data) - required - set(optional):
             raise ValueError('Fehlende oder unbekannte Konfigurationseintraege')
@@ -185,7 +187,7 @@ def load_config(path):
         if data['ui_browser'] not in UI_BROWSERS:
             raise ValueError('ui_browser muss "auto", "mullvad" oder "edge" sein')
         for key in ('home_country_names', 'blocked_orgs', 'allowed_patterns', 'voe_hosts', 'mixdrop_hosts', 'streamtape_hosts', 'doodstream_hosts',
-                    'filemoon_hosts', 'firestream_hosts'):
+                    'filemoon_hosts', 'firestream_hosts', 'dr0pstream_hosts'):
             # blocked_orgs darf leer sein (Zusatzsicherung; den Schutz traegt die Heimatland-Pruefung).
             empty_ok = key == 'blocked_orgs'
             if not isinstance(data[key], list) or (not data[key] and not empty_ok) or any(not isinstance(x, str) or not x.strip() for x in data[key]):
@@ -1203,10 +1205,25 @@ def run_firestream_resolver(url, config, runner, work):
     return info
 
 
+def run_dr0pstream_resolver(url, config, runner, work):
+    # Die Adresse liegt auf einem fremden Videoserver (signiert, an die IP gebunden): der Baustein prueft HTTPS und
+    # oeffentliche Adresse, check_media_hosts danach erneut. Referer ist die Downloadseite /d/<code> (code = id[_modus]).
+    try:
+        info = run_host_resolver(url, config, runner, work, 'dr0pstream_resolver.py', 'dr0pstream_hosts',
+                                 lambda p, hosts: True,
+                                 lambda path: bool(re.fullmatch('/d/[A-Za-z0-9]+(?:_[A-Za-z0-9]{1,3})?', path)))
+    except ValueError:
+        fail(4, 'DR0PSTREAM_RESOLUTION_INVALID', 'dr0pstream lieferte keine eindeutige Medienadresse.')
+    if info is None:
+        fail(4, 'DR0PSTREAM_RESOLUTION_FAILED', 'dr0pstream-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+    return info
+
+
 # Zuordnung Hostliste -> Baustein (ein Host sollte nur in einer Liste stehen; sonst gilt die erste).
 HOST_RESOLVERS = (('mixdrop_hosts', run_mixdrop_resolver), ('streamtape_hosts', run_streamtape_resolver),
                   ('doodstream_hosts', run_doodstream_resolver),
-                  ('filemoon_hosts', run_filemoon_resolver), ('firestream_hosts', run_firestream_resolver))
+                  ('filemoon_hosts', run_filemoon_resolver), ('firestream_hosts', run_firestream_resolver),
+                  ('dr0pstream_hosts', run_dr0pstream_resolver))
 
 
 def link_title(url, manual, found, host_fallback=False):
