@@ -15,6 +15,7 @@ Sicherheitsmodell
 from __future__ import annotations
 
 import argparse
+import base64
 import collections
 import dataclasses
 import hmac
@@ -256,6 +257,12 @@ class State:
         self.size_tree = None
         self.size_stop = False
         self.size_job = None       # {'done', 'total'} fuer die Anzeige
+        # Aniworld-Suche/Folgen/Bitratenvergleich (eigene Prozesse, unabhaengig von der Warteschlange)
+        self.aniworld: dict = {'busy': False, 'stage': None, 'error': None, 'term': '', 'shows': [],
+                               'series': None, 'episodes': [], 'episode': None, 'providers': [], 'best': None}
+        self.aniworld_worker = None
+        self.aniworld_tree = None
+        self.aniworld_urls = {}   # provider-id -> hoster-URL (base64, nur im Speicher)
 
     def pending_titles(self):
         return [x for x in self.queue if x['status'] == 'waiting' and x.get('title_state') == 'pending']
@@ -490,7 +497,8 @@ class State:
             return
         size = ev.get('bytes')
         ok = isinstance(size, int) and not isinstance(size, bool) and 0 < size < 2 ** 50
-        item.update(expected_size=size if ok else None, size_state='ok' if ok else 'unknown')
+        item.update(expected_size=size if ok else None, size_state='ok' if ok else 'unknown',
+                    expected_height=ev.get('height'), expected_bitrate_kbps=ev.get('bitrate_kbps'))
         if self.size_job is not None:
             self.size_job['done'] = idx + 1
 
@@ -503,6 +511,57 @@ class State:
         fn = self._SIZE_EVENTS.get(ev.get('type'))
         if fn is not None:
             fn(self, ev)
+
+    # ---- Aniworld: Suche -> Folgen -> Anbieter-Bitratenvergleich (eigener Prozess je Schritt)
+    def start_aniworld_locked(self, action, value, name=''):
+        if self.aniworld_worker is not None:
+            raise ValueError('Aniworld-Abfrage laeuft noch.')
+        aw = self.aniworld
+        aw.update(busy=True, stage=action, error=None)
+        if action in ('search', 'episodes', 'compare'):
+            self.aniworld_urls.clear()
+        if action == 'search':
+            aw.update(term=value, shows=[], series=None, episodes=[], episode=None, providers=[], best=None)
+        elif action == 'episodes':
+            aw.update(series={'url': value, 'name': name}, episodes=[], episode=None, providers=[], best=None)
+        elif action == 'compare':
+            aw.update(episode={'url': value, 'name': name}, providers=[], best=None)
+        worker = AniworldWorker(self, action, value)
+        self.aniworld_worker = worker
+        worker.start()
+        return worker
+
+    def handle_aniworld_event(self, ev):
+        aw = self.aniworld
+        kind = ev.get('type')
+        if kind == 'aniworld_shows':
+            aw['shows'] = [s for s in (ev.get('shows') or []) if isinstance(s, dict)]
+        elif kind == 'aniworld_episodes':
+            aw['episodes'] = [e for e in (ev.get('episodes') or []) if isinstance(e, dict)]
+        elif kind == 'aniworld_provider_start':
+            provider = ev.get('provider')
+            if provider and not any(p.get('provider') == provider for p in aw['providers']):
+                aw['providers'].append({'provider': provider, 'label': ev.get('label', provider),
+                                        'site': ev.get('site'), 'running': True,
+                                        'ok': False, 'bitrate_kbps': None, 'height': None, 'error': None})
+        elif kind == 'aniworld_provider':
+            provider = ev.get('provider')
+            row = next((p for p in aw['providers'] if p.get('provider') == provider), None)
+            if row is None:
+                row = {'provider': provider, 'label': ev.get('label', provider)}
+                aw['providers'].append(row)
+            row.update(running=False, ok=bool(ev.get('ok')), label=ev.get('label', row.get('label')),
+                       bitrate_kbps=ev.get('bitrate_kbps'), height=ev.get('height'), width=ev.get('width'),
+                       duration=ev.get('duration'), size_bytes=ev.get('size_bytes'), error=ev.get('error'))
+            hoster_b64 = ev.get('hoster_b64')
+            if provider and isinstance(hoster_b64, str) and hoster_b64:
+                self.aniworld_urls[provider] = hoster_b64
+        elif kind == 'aniworld_best':
+            aw['best'] = ev.get('provider')
+        elif kind == 'aniworld_done':
+            aw['busy'] = False
+        elif kind == 'error':
+            aw['error'] = ev.get('message') or ev.get('ident') or 'Unbekannter Fehler.'
 
     def snapshot(self):
         history = []
@@ -528,6 +587,8 @@ class State:
                 'queue': [dict(item, display=display_name(item)) for item in self.queue], 'current': current,
                 'mode': self.mode, 'banner': self.banner, 'voe_host_offers': list(self.voe_host_offers), 'start_pending': self.start_after_preview,
                 'sizes_enabled': self.sizes_enabled, 'size_job': dict(self.size_job) if self.size_job else None, 'log': list(self.log)[-120:], 'history': history,
+                'aniworld': {**self.aniworld, 'shows': list(self.aniworld['shows']), 'episodes': list(self.aniworld['episodes']),
+                             'providers': [dict(p) for p in self.aniworld['providers']]},
                 'storage_finished': str(self.storage / g.Store.OUTPUT_DIR), 'browser': self.config.get('ui_browser', g.BROWSER_AUTO),
                 'meta': UI_META,
                 # Mullvad meldet Seiten absichtlich UTC (Fingerprint-Schutz): Ortszeit-Versatz kommt vom Server.
@@ -698,7 +759,7 @@ class Worker(threading.Thread):
                 s.stop_requested = False
                 s.worker = None
                 s.preview_batch = None
-                start_next = s.start_after_preview and self.mode == 'preview'
+                start_next = s.start_after_preview and self.mode in ('preview', 'check', 'download')
                 s.start_after_preview = False
                 if not halted:
                     # "Start" waehrend der Titelsuche: jetzt laden. Sonst bekommen waehrend eines Downloads
@@ -749,6 +810,39 @@ class SizeWorker(threading.Thread):
                 s.size_batch = None
                 s.size_job = None
                 s.size_stop = False
+
+
+class AniworldWorker(threading.Thread):
+    """Aniworld-Schritt (Suche/Folgen/Vergleich) in eigenem grab.py-Prozess."""
+
+    def __init__(self, state, action, value):
+        super().__init__(daemon=True)
+        self.s = state
+        self.action = action
+        self.value = value
+
+    def _set_tree(self, tree):
+        self.s.aniworld_tree = tree
+
+    def run(self):
+        s = self.s
+        flag = {'search': '--aniworld-search', 'episodes': '--aniworld-episodes',
+                'compare': '--aniworld-compare'}[self.action]
+        try:
+            code = run_grab(s, [flag], s.handle_aniworld_event, self._set_tree,
+                            stdin_text=self.value + '\n')
+            with s.lock:
+                if code != 0 and not s.aniworld.get('error'):
+                    s.aniworld['error'] = f'Aniworld-Abfrage fehlgeschlagen (Exitcode {code}).'
+        except Exception as exc:   # nie still scheitern
+            with s.lock:
+                s.aniworld['error'] = f'Aniworld-Abfrage fehlgeschlagen ({type(exc).__name__}).'
+        finally:
+            with s.lock:
+                s.aniworld['busy'] = False
+                s.aniworld['stage'] = None
+                s.aniworld_worker = None
+                s.aniworld_tree = None
 
 
 def make_handler(state, token, debug=False):
@@ -916,6 +1010,48 @@ def make_handler(state, token, debug=False):
                 s.sizes_enabled = True
                 s.schedule_locked(titles=True, sizes=True)
                 return {'ok': True}
+            if path == '/api/aniworld/search':
+                term = str(body.get('term') or '').strip()
+                if len(term) < 3:
+                    raise ValueError('Suchbegriff braucht mindestens 3 Zeichen.')
+                s.start_aniworld_locked('search', term)
+                return {'ok': True}
+            if path == '/api/aniworld/episodes':
+                url = str(body.get('url') or '').strip()
+                parts = urllib.parse.urlsplit(url)
+                if parts.scheme != 'https' or parts.hostname not in ('aniworld.to', 'serienstream.to'):
+                    raise ValueError('Bitte eine Aniworld-/Serienstream-URL angeben.')
+                s.start_aniworld_locked('episodes', url, str(body.get('name') or ''))
+                return {'ok': True}
+            if path == '/api/aniworld/compare':
+                url = str(body.get('url') or '').strip()
+                parts = urllib.parse.urlsplit(url)
+                if parts.scheme != 'https' or parts.hostname not in ('aniworld.to', 'serienstream.to'):
+                    raise ValueError('Bitte eine Aniworld-/Serienstream-Folgen-URL angeben.')
+                s.start_aniworld_locked('compare', url, str(body.get('name') or ''))
+                return {'ok': True}
+            if path == '/api/aniworld/download':
+                provider = str(body.get('provider') or '').strip()
+                b64 = s.aniworld_urls.get(provider)
+                if not b64:
+                    raise ValueError('Bitte zuerst einen Stream vergleichen.')
+                try:
+                    url = base64.urlsafe_b64decode(b64.encode('ascii')).decode('utf-8')
+                    g.valid_url(url)
+                    if len(url) > 4000:
+                        raise ValueError
+                except (ValueError, TypeError, UnicodeError):
+                    raise ValueError('Der Anbieter-Link ist ungueltig.')
+                if len(s.queue) >= MAX_QUEUE:
+                    raise ValueError('Warteschlange ist voll.')
+                item = {'id': uuid.uuid4().hex[:12], 'url': url, 'name': None, 'status': 'waiting',
+                        'added': now(), 'error': None, 'title': None, 'title_state': 'pending'}
+                s.queue.append(item)
+                if s.worker is not None:
+                    s.start_after_preview = True
+                else:
+                    s.schedule_locked(download=True)
+                return {'ok': True, 'id': item['id']}
             if path == '/api/check':
                 if not s.start_worker('check'):
                     raise ValueError('Es laeuft bereits ein Vorgang.')

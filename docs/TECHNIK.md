@@ -81,14 +81,14 @@ Exitcodes: 0 Erfolg · 1 Eingabe/Konfiguration/Abbruch · 2 Netzwerk/VPN (Sicher
 | `FIREWALL_RULES_MISSING` | Die VPN-Adresse hat sich geändert (anderer Server-Typ/Protokoll) oder die Regeln fehlen. `.\qsgrab.cmd firewall apply` erneut ausführen. |
 | `FIREWALL_SELFTEST_FAILED` | Eine Verbindung an der Firewall vorbei war möglich. `.\qsgrab.cmd firewall apply` erneut; bleibt es so, nicht weiter benutzen und ein Issue anlegen. |
 | `DNS_GEO_FAILED` / `TUNNEL_STATUS_UNAVAILABLE` | Die Geodienste (am.i.mullvad.net, ipapi.co, ipinfo.io) haben nicht geantwortet oder drosseln. Ein paar Minuten warten oder einen anderen VPN-Server wählen. |
-| `VOE_RESOLUTION_FAILED` | Video gelöscht, oder VOE leitet auf eine neue Spiegel-Domain um. Domain in `voe_hosts` in `config.toml` ergänzen (siehe unten). |
+| `VOE_RESOLUTION_FAILED` | Video gelöscht, VOE-Seitenformat geändert oder Erreichbarkeitsproblem. Neue VOE-Spiegel-Domains werden automatisch akzeptiert (HTTPS/443, öffentliche Adresse, VOE-Pfadmuster). |
 | `STREAMTAPE_RESOLUTION_FAILED` | Video gelöscht, Streamtape hat das Seitenformat geändert oder leitet auf eine neue Domain um. Neue Domain in `streamtape_hosts` in `config.toml` ergänzen. |
 | `DOODSTREAM_RESOLUTION_FAILED` | Video gelöscht, DoodStream zeigt eine Prüfseite (Captcha; wird nicht umgangen) oder leitet auf eine neue Domain um. Neue Domain in `doodstream_hosts` in `config.toml` ergänzen. |
 | `FILEMOON_RESOLUTION_FAILED` | Video gelöscht, Prüfseite (wird nicht umgangen) oder neue Domain: in `filemoon_hosts` ergänzen. Filemoon ist der einzige Dienst, der ein Sitzungs-Cookie der Seite nutzt – nur im Speicher, nur für Filemoon-Adressen, an yt-dlp und an die HLS-Playlist-Prüfung (curl) nur über die Standardeingabe und nur für den Host der Videoadresse. |
 | `COOKIE_SCOPE_INVALID` | Ein Sitzungs-Cookie hätte an eine Nicht-Filemoon-Adresse gehen sollen. Der Transfer wird verweigert. |
 | `HOME_COUNTRY_DETECTED` / `BLOCKED_ORG` | Verkehr läuft sichtbar nicht über das VPN. Nicht weiter benutzen, VPN prüfen. |
 
-**Neuen VOE-Host finden:** Den VOE-Link im Browser öffnen und nachsehen, auf welche Domain die Adresszeile springt. Diese Domain (ohne `https://` und Pfad) in die Liste `voe_hosts` aufnehmen.
+**Neue VOE-Spiegel:** VOE wechselt die Domains regelmäßig. Quite Safe Grab akzeptiert neue Spiegel automatisch, solange sie HTTPS/443, eine öffentliche Adresse und ein VOE-Pfadmuster (`/e/<id>` oder `/<id>`) haben. `voe_hosts` in `config.toml` ist nur noch die Startliste bekannter Domains; ein manuelles Ergänzen ist normalerweise nicht nötig.
 
 **Schnellere VOE-Downloads:** VOE drosselt jede Verbindung einzeln (Messung: ca. 0,4 MB/s je Verbindung). Direkte VOE-Videodateien lädt Quite Safe Grab deshalb in Stücken über mehrere Verbindungen gleichzeitig (`voe_connections` in `config.toml`, Vorgabe 27 ≈ 10 MB/s, `0` = aus). Es gelten dieselben Regeln wie sonst: nur HTTPS, nur öffentliche Adressen (auch nach Weiterleitungen), kein Proxy, keine Cookies, Prüfpunkt direkt davor. Jedes Stück wird geprüft (206, Bereich, ETag) und am Ende die Größe. Klappt etwas nicht, lädt Quite Safe Grab wie bisher über yt-dlp.
 

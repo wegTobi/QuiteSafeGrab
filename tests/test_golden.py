@@ -387,6 +387,8 @@ def golden_probe_transfer():
     out = {'ydl_common_voe': norm(g.ydl_common('https://voe.sx/')),
            'ydl_common_origin': norm(g.ydl_common(g.origin('https://site.example/watch/42?x=1'))),
            'YDL': norm(g.YDL)}
+    # Feste Adresse in dieser Aufzeichnung: die Ausweichadressen der Vorgabe sind zufaellig geordnet.
+    probe_config = dict(CONFIG, probe_url='https://download.samplelib.com/mp4/sample-5s.mp4')
 
     rec = Recorder()
     with workdir() as work:
@@ -394,13 +396,13 @@ def golden_probe_transfer():
             (kw['cwd'] / 'probe.mp4').write_bytes(b'x')
             return g.Result(0, '')
         with contextlib.redirect_stdout(io.StringIO()):
-            r = g.probe(CONFIG, ScriptedRunner(rec, [probe_ok]), RecNet(rec), work)
+            r = g.probe(probe_config, ScriptedRunner(rec, [probe_ok]), RecNet(rec), work)
     out['probe'] = {'log': rec.result(), 'returns': r}
 
     rec = Recorder()
-    with workdir() as work, contextlib.redirect_stdout(io.StringIO()):
+    with workdir() as work, contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         try:
-            g.probe(CONFIG, ScriptedRunner(rec, [g.Result(1, '')]), RecNet(rec), work)
+            g.probe(probe_config, ScriptedRunner(rec, [g.Result(1, '')]), RecNet(rec), work)
             r = None
         except g.Failure as exc:
             r = failure(exc)

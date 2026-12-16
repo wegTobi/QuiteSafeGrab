@@ -208,7 +208,15 @@ def load_config(path):
             raise ValueError('firewall_enforce muss true oder false sein')
         if data['firewall_enforce'] and not patterns:
             raise ValueError('firewall_enforce = true braucht vpn_adapter_patterns (die VPN-Adresse wird daraus ermittelt)')
-        valid_url(data['probe_url'])
+        # probe_url: eine Adresse oder eine Liste (Reihenfolge zufaellig, die naechste dient als Ausweichadresse).
+        urls = data['probe_url']
+        if isinstance(urls, str):
+            urls = [urls]
+        if not isinstance(urls, list) or not urls or any(not isinstance(u, str) for u in urls):
+            raise ValueError('probe_url muss eine Adresse oder eine nicht leere Liste von Adressen sein')
+        for u in urls:
+            valid_url(u)
+        data['probe_url'] = urls
         return data
     except (OSError, ValueError, TypeError, KeyError, re.error) as exc:
         fail(1, 'CONFIG_INVALID', str(exc))
@@ -1042,9 +1050,9 @@ def voe_canonical(url):
 
 
 def offer_voe_host(err, config):
-    """voe_resolver meldet "VOE_UNKNOWN_HOST <host>", wenn eine konfigurierte VOE-Seite auf einen neuen Host
-    weiterleitet. Nichts wird automatisch erlaubt: Hinweis fuer die Kommandozeile, Ereignis fuer die Oberflaeche
-    (dort per Klick in voe_hosts aufnehmbar). Nur der Hostname wird weitergegeben - keine Adresse, keine Kennung."""
+    """Altpfad: meldet "VOE_UNKNOWN_HOST <host>" (das passiert seit der automatischen Annahme neuer
+    Spiegel nicht mehr). Hinweis fuer die Kommandozeile, Ereignis fuer die Oberflaeche (per Klick in
+    voe_hosts aufnehmbar). Nur der Hostname wird weitergegeben - keine Adresse, keine Kennung."""
     m = re.search(r'^VOE_UNKNOWN_HOST (\S+)\s*$', err or '', re.M)
     host = m.group(1) if m else None
     if not host or not HOST_RE.fullmatch(host) or host in config['voe_hosts']:
@@ -1231,22 +1239,45 @@ def voe_item(info, url, manual):
     return Item(name=video_name(title), media=info['url'], referer=VOE_REFERER, voe=True)
 
 
+def probe_urls(config):
+    """Probe-Adressen in zufaelliger Reihenfolge; ein einzelner Text gilt als Liste mit einer Adresse."""
+    urls = config['probe_url']
+    urls = [urls] if isinstance(urls, str) else list(urls)
+    random.SystemRandom().shuffle(urls)
+    return urls
+
+
+def probe_once(url, runner, work):
+    output = work / 'probe.mp4'
+    try:
+        r = runner.run(ydl_cmd(origin(url), ['--force-generic-extractor', '--newline', '--no-continue',
+                               '-o', str(output)], url), timeout=60, live=True, cwd=work)
+        if r.code != 0 or r.timed_out:
+            fail(2, 'PROBE_FAILED', f'Probe fehlgeschlagen: Exit={r.code}, Timeout={r.timed_out}.')
+        if not output.is_file() or output.is_symlink() or output.stat().st_size == 0:
+            fail(2, 'PROBE_OUTPUT_INVALID', 'Probe fehlt oder ist leer.')
+    except Failure as exc:
+        reraise_if_fatal(exc)
+        fail(2, 'PROBE_FAILED', 'Probeprozess fehlgeschlagen.')
+    finally:
+        output.unlink(missing_ok=True)
+
+
 def probe(config, runner, net, work):
     baseline = net.check('IPv4 vor Probe')
     if not net.skip:
-        output = work / 'probe.mp4'
-        try:
-            r = runner.run(ydl_cmd(origin(config['probe_url']), ['--force-generic-extractor', '--newline', '--no-continue',
-                                   '-o', str(output)], config['probe_url']), timeout=60, live=True, cwd=work)
-            if r.code != 0 or r.timed_out:
-                fail(2, 'PROBE_FAILED', f'Probe fehlgeschlagen: Exit={r.code}, Timeout={r.timed_out}.')
-            if not output.is_file() or output.is_symlink() or output.stat().st_size == 0:
-                fail(2, 'PROBE_OUTPUT_INVALID', 'Probe fehlt oder ist leer.')
-        except Failure as exc:
-            reraise_if_fatal(exc)
-            fail(2, 'PROBE_FAILED', 'Probeprozess fehlgeschlagen.')
-        finally:
-            output.unlink(missing_ok=True)
+        # Jede Adresse einmal versuchen; erst wenn alle scheitern, gilt die Probe als fehlgeschlagen.
+        urls = probe_urls(config)
+        for i, url in enumerate(urls):
+            try:
+                probe_once(url, runner, work)
+                break
+            except Failure as exc:
+                # Nur ein Fehlschlag der Probe selbst fuehrt zur Ausweichadresse; jeder andere Sicherheitsabbruch geht weiter.
+                if exc.ident not in ('PROBE_FAILED', 'PROBE_OUTPUT_INVALID') or i == len(urls) - 1:
+                    raise
+                print(f'Probe ueber {urllib.parse.urlsplit(url).hostname} fehlgeschlagen ({exc}), versuche Ausweichadresse.',
+                      file=sys.stderr, flush=True)
     return net.check('IPv4 nach Probe', baseline)
 
 
@@ -1279,7 +1310,7 @@ def resolve_item(url, manual, config, runner, net, work, baseline):
             if SESSION.voe_unknown_host:
                 fail(4, 'VOE_RESOLUTION_FAILED', f'VOE leitet auf die unbekannte Domain {SESSION.voe_unknown_host} weiter; '
                      'erst nach Freigabe (voe_hosts) wird sie verwendet.')
-            fail(4, 'VOE_RESOLUTION_FAILED', 'VOE-Aufloesung fehlgeschlagen; Hostliste/Erreichbarkeit pruefen.')
+            fail(4, 'VOE_RESOLUTION_FAILED', 'VOE-Aufloesung fehlgeschlagen; Seitenformat/Erreichbarkeit pruefen.')
         return voe_item(info, url, manual)
     redirect_first = parts.scheme == 'https' and parts.hostname in SESSION.redirect_hosts
     if redirect_first:
@@ -1296,7 +1327,8 @@ def resolve_item(url, manual, config, runner, net, work, baseline):
         net.check('IPv4 vor Generic-Aufloesung', baseline)
         r = runner.run(ydl_cmd(referer, dump + ['--force-generic-extractor'], url), timeout=120, cwd=work)
     if (r.code != 0 or r.timed_out) and parts.scheme == 'https' and not redirect_first:
-        # Weiterleitungslink (z. B. einer Mediathek) auf VOE? Nur echte HTTP-Weiterleitungen, Ziel muss in voe_hosts liegen.
+        # Weiterleitungslink (z. B. einer Mediathek) auf VOE? Nur echte HTTP-Weiterleitungen; Ziel muss
+        # eine bekannte VOE-Domain oder ein neuer Spiegel mit VOE-Pfadmuster sein.
         net.check('IPv4 vor Weiterleitungs-Aufloesung', baseline)
         info = run_voe_resolver(url, config, runner, work)
         if info:
@@ -1916,8 +1948,80 @@ def media_size(item, runner, work):
     return None
 
 
+_RESOLUTION_RE = re.compile(r'(?<!\d)(2160|1440|1080|720|576|480|360)p(?!\d)', re.IGNORECASE)
+
+
+def _height_from_text(text):
+    """Auflösung aus Dateiname/Medienpfad, wenn yt-dlp keine Höhe liefert."""
+    m = _RESOLUTION_RE.search(text or '')
+    return int(m.group(1)) if m else None
+
+
+def _positive_number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def _profile_from_info(info):
+    """Bitrate (kbit/s) und Auflösung aus yt-dlp-Infodaten, sofern vorhanden."""
+    if not isinstance(info, dict):
+        return {'bitrate_kbps': None, 'height': None, 'width': None, 'duration': None}
+    blocks = [info] + [f for f in (info.get('formats') or []) if isinstance(f, dict)]
+    best_bitrate = None
+    for block in blocks:
+        for key in ('tbr', 'vbr', 'abr'):
+            value = _positive_number(block.get(key))
+            if value and (best_bitrate is None or value > best_bitrate):
+                best_bitrate = value
+    height = _positive_number(info.get('height'))
+    width = _positive_number(info.get('width'))
+    if height is None:
+        for f in info.get('formats') or []:
+            if isinstance(f, dict) and _positive_number(f.get('height')):
+                h = _positive_number(f.get('height'))
+                if height is None or h > height:
+                    height, width = h, _positive_number(f.get('width'))
+    duration = _positive_number(info.get('duration'))
+    if best_bitrate is None:
+        size = _positive_number(info.get('filesize')) or _positive_number(info.get('filesize_approx'))
+        if size and duration:
+            best_bitrate = size * 8 / duration / 1000
+    return {'bitrate_kbps': round(best_bitrate) if best_bitrate else None,
+            'height': int(height) if height else None,
+            'width': int(width) if width else None,
+            'duration': duration}
+
+
+def media_profile(item, runner, work):
+    """Bitrate/Auflösung eines aufgeloesten Eintrags ermitteln.
+
+    Bei yt-dlp-Infodaten direkt; bei Resolver-Eintraegen (VOE/Doodstream/Filemoon) wird die
+    Medienadresse einmal mit yt-dlp abgefragt. Fehler liefern unbekannte Werte statt Abbruch.
+    """
+    item = as_item(item)
+    info = item.info
+    if info is None and item.media:
+        extra = ['--skip-download', '--dump-single-json', '--force-generic-extractor']
+        input_text = None
+        if item.cookie is not None:
+            input_text = f'--add-headers "Cookie:{item.cookie}"\n'
+            extra += ['--config-locations', '-', '--ffmpeg-location', str(work / 'kein-ffmpeg')]
+        r = runner.run(ydl_cmd(item.referer or origin(item.media), extra, item.media),
+                       timeout=120, cwd=work, input_text=input_text)
+        if r.code == 0 and not r.timed_out:
+            try:
+                info = json.loads(r.out)
+            except (ValueError, TypeError):
+                info = None
+    profile = _profile_from_info(info)
+    if not profile.get('height'):
+        height = _height_from_text(item.name) or _height_from_text(urllib.parse.unquote(item.media or ''))
+        if height:
+            profile['height'] = height
+    return profile
+
+
 def sizes(config, runner, net, store, urls):
-    """--sizes fuer die Oberflaeche: Dateigroessen der wartenden Links ermitteln, ohne herunterzuladen."""
+    """--sizes fuer die Oberflaeche: Dateigroesse, Auflösung und Bitrate der wartenden Links ermitteln."""
     phase(PHASE_SIZES)
     with store.workspace() as work:
         baseline = net.check('IPv4 vor Groessenabfrage')
@@ -1927,16 +2031,73 @@ def sizes(config, runner, net, store, urls):
             print(f'Groesse {i+1}/{len(urls)}...')
 
         def size_of(i, url):
-            return media_size(resolve_item(url, None, config, runner, net, work, baseline), runner, work)
-        for i, size, exc in for_each_link(urls, net, baseline, ('IPv4 vor Groessen-Eintrag', 'IPv4 nach Groessenabfrage'),
-                                          announce, size_of):
+            item = resolve_item(url, None, config, runner, net, work, baseline)
+            size = media_size(item, runner, work)
+            profile = media_profile(item, runner, work)
+            return size, profile
+        for i, result, exc in for_each_link(urls, net, baseline, ('IPv4 vor Groessen-Eintrag', 'IPv4 nach Groessenabfrage'),
+                                             announce, size_of):
             if exc is not None:
                 print(f'{i+1}. Groesse unbekannt: ' + safe_text(exc))
                 emit('size', index=i, bytes=None)
                 continue
-            print(f'{i+1}. Groesse: ' + (f'{size / 1024**2:.0f} MB' if size else 'unbekannt'))
-            emit('size', index=i, bytes=size)
+            size, profile = result
+            print(f'{i+1}. Groesse: ' + (f'{size / 1024**2:.0f} MB' if size else 'unbekannt')
+                  + (f' | {profile["height"]}p' if profile.get('height') else '')
+                  + (f' | {profile["bitrate_kbps"]} kbit/s' if profile.get('bitrate_kbps') else ''))
+            emit('size', index=i, bytes=size, **profile)
     emit('sized', total=len(urls))
+    return 0
+
+
+def _stdin_one(label):
+    """Eine Zeile (Titel oder URL) von stdin - nicht in der Prozessliste."""
+    value = sys.stdin.readline(8192).strip()
+    if not value:
+        fail(1, 'INPUT_URL_INVALID', f'{label} fehlt.')
+    return value
+
+
+def aniworld_search(config, runner, net, store, term):
+    """--aniworld-search: Serientitel auf aniworld.to und serienstream.to suchen."""
+    import aniworld_source
+    phase(PHASE_PREVIEW)
+    term = _stdin_one('Suchbegriff')
+    with store.workspace() as work:
+        net.check('IPv4 vor Aniworld-Suche')
+        shows = []
+        errors = []
+        for site in ('aniworld', 'serienstream'):
+            try:
+                shows.extend(aniworld_source.search(term, site))
+            except ValueError as exc:
+                errors.append(f'{site}: {exc}')
+        if not shows and errors:
+            raise ValueError('Suche fehlgeschlagen: ' + '; '.join(errors))
+    emit('aniworld_shows', shows=shows)
+    return 0
+
+
+def aniworld_episodes(config, runner, net, store, url):
+    """--aniworld-episodes: Folgen einer Serie laden (URL auf stdin)."""
+    import aniworld_source
+    phase(PHASE_PREVIEW)
+    url = _stdin_one('Serien-URL')
+    with store.workspace() as work:
+        net.check('IPv4 vor Aniworld-Folgen')
+        episodes = aniworld_source.series_episodes(url)
+    emit('aniworld_episodes', episodes=episodes)
+    return 0
+
+
+def aniworld_compare(config, runner, net, store, url):
+    """--aniworld-compare: Anbieter-Bitraten einer Folge vergleichen (URL auf stdin)."""
+    import aniworld_flow
+    phase(PHASE_RESOLVE)
+    episode_url = _stdin_one('Folgen-URL')
+    with store.workspace() as work:
+        baseline = net.check('IPv4 vor Aniworld-Vergleich')
+        aniworld_flow.compare_episode(episode_url, config, runner, net, work, baseline)
     return 0
 
 
@@ -2024,7 +2185,10 @@ def main(argv=None):
     parser.add_argument('--events', action='store_true', help=argparse.SUPPRESS)  # Ereigniszeilen fuer ui.py
     parser.add_argument('--preview', action='store_true',
                         help='Nur Titel ermitteln (ein Link pro Zeile auf der Standardeingabe), kein Download.')
-    parser.add_argument('--sizes', action='store_true', help=argparse.SUPPRESS)  # Dateigroessen fuer ui.py (Links auf stdin)
+    parser.add_argument('--sizes', action='store_true', help=argparse.SUPPRESS)  # Dateigroessen/Bitrate fuer ui.py (Links auf stdin)
+    parser.add_argument('--aniworld-search', action='store_true', help=argparse.SUPPRESS)  # Suchbegriff auf stdin
+    parser.add_argument('--aniworld-episodes', action='store_true', help=argparse.SUPPRESS)  # Serien-URL auf stdin
+    parser.add_argument('--aniworld-compare', action='store_true', help=argparse.SUPPRESS)  # Folgen-URL auf stdin
     args = parser.parse_args(argv)
     SESSION.events = args.events
     if SESSION.events:
@@ -2062,6 +2226,18 @@ def main(argv=None):
             if args.url:
                 fail(1, 'INPUT_CONFLICT', '--sizes liest die Links von der Standardeingabe.')
             return sizes(config, runner, net, store, read_preview_urls(sys.stdin))
+        if args.aniworld_search:
+            if args.url:
+                fail(1, 'INPUT_CONFLICT', '--aniworld-search liest den Begriff von der Standardeingabe.')
+            return aniworld_search(config, runner, net, store, args.aniworld_search)
+        if args.aniworld_episodes:
+            if args.url:
+                fail(1, 'INPUT_CONFLICT', '--aniworld-episodes liest die URL von der Standardeingabe.')
+            return aniworld_episodes(config, runner, net, store, args.aniworld_episodes)
+        if args.aniworld_compare:
+            if args.url:
+                fail(1, 'INPUT_CONFLICT', '--aniworld-compare liest die URL von der Standardeingabe.')
+            return aniworld_compare(config, runner, net, store, args.aniworld_compare)
         if args.url:
             args.url = complete_url(args.url)
             try:

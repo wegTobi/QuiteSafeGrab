@@ -1,5 +1,4 @@
-"""Neue VOE-Domain: voe_resolver meldet nur den Hostnamen, grab.py bietet ihn an, ui.py traegt ihn erst nach
-Klick in config.toml ein (alles andere bleibt unveraendert)."""
+"""Neue VOE-Domain: voe_resolver akzeptiert neue Spiegel automatisch; die alte Freigabe-Logik bleibt als Fallback."""
 import json
 from pathlib import Path
 import sys
@@ -15,33 +14,32 @@ from helpers import capture_events, make_state, write_config
 HOSTS = ['voe.sx', 'bekannt.example']
 
 
-class TestResolverReportsOnlyHost(unittest.TestCase):
-    def offered(self, url):
+class TestResolverAcceptsNewMirror(unittest.TestCase):
+    def accepted(self, url):
         with patch.object(voe, 'public_host', return_value=['93.184.216.34']):
             try:
-                voe.next_page(url, HOSTS)
-            except voe.UnknownVoeHost as exc:
-                return exc.host
+                return voe.next_page(url, HOSTS)
             except ValueError:
                 return None
-        return 'erlaubt'
 
-    def test_new_mirror_is_reported(self):
-        self.assertEqual(self.offered('https://neuer-spiegel.example/e/AbC123'), 'neuer-spiegel.example')
-        self.assertEqual(self.offered('https://neuer-spiegel.example/abc123'), 'neuer-spiegel.example')
-        self.assertEqual(self.offered('https://voe.sx/e/abc'), 'erlaubt')
+    def test_new_mirror_is_accepted(self):
+        self.assertEqual(self.accepted('https://neuer-spiegel.example/e/AbC123'),
+                         'https://neuer-spiegel.example/e/AbC123')
+        self.assertEqual(self.accepted('https://neuer-spiegel.example/abc123'),
+                         'https://neuer-spiegel.example/abc123')
+        self.assertEqual(self.accepted('https://voe.sx/e/abc'), 'https://voe.sx/e/abc')
 
-    def test_anything_unusual_is_not_offered(self):
+    def test_anything_unusual_is_not_accepted(self):
         for url in ('http://neu.example/e/abc', 'https://neu.example:8443/e/abc', 'https://u@neu.example/e/abc',
                     'https://neu.example/e/abc?x=1', 'https://neu.example/e/abc#x', 'https://neu.example/werbung/abc',
                     'https://neu.example/', 'https://10.0.0.1/e/abc', 'https://localhost/e/abc', 'https://NEU.example/e/abc'):
-            self.assertIsNone(self.offered(url), url)
+            self.assertIsNone(self.accepted(url), url)
 
-    def test_redirect_handler_reports_too(self):
-        with patch.object(voe, 'public_host', return_value=['93.184.216.34']):
-            with self.assertRaises(voe.UnknownVoeHost) as ctx:
-                voe.Redirect(HOSTS).redirect_request(None, None, 302, 'Found', {}, 'https://neu.example/e/abc')
-        self.assertEqual(ctx.exception.host, 'neu.example')
+    def test_redirect_handler_accepts_new_mirror(self):
+        with patch.object(voe, 'public_host', return_value=['93.184.216.34']), \
+             patch.object(voe.urllib.request.HTTPRedirectHandler, 'redirect_request', return_value='ok'):
+            self.assertEqual(voe.Redirect(HOSTS).redirect_request(
+                None, None, 302, 'Found', {}, 'https://neu.example/e/abc'), 'ok')
 
 
 class TestGrabOffers(unittest.TestCase):

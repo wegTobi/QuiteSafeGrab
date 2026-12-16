@@ -113,10 +113,13 @@ h2 { font-size: 15px; display: inline; color: var(--text); }
 
 .field { display: block; margin-bottom: 10px; }
 .field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-textarea, input[type=text] {
+textarea, input[type=text], input[type=number] {
   width: 100%; font: 14px/1.4 Consolas, "Cascadia Mono", monospace; color: var(--text);
   background: var(--field); border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; resize: vertical;
 }
+input[type=number] { width: 5.5em; }
+.row label.small { display: inline-flex; align-items: center; gap: 6px; }
+.row label.small input { margin: 0; }
 textarea:focus, input:focus, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 .row { display: flex; gap: 8px; flex-wrap: wrap; }

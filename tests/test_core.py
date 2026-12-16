@@ -412,6 +412,30 @@ class TestCore(unittest.TestCase):
                 self.assertEqual(fake.timeout,60)
                 self.assertFalse((Path(d)/'probe.mp4').exists())
 
+    def test_probe_uses_backup_url_and_accepts_single_text(self):
+        class Fake:
+            def __init__(self, fail_first=True):
+                self.urls = []
+                self.fail_first = fail_first
+            def run(self, args, **kwargs):
+                self.urls.append(args[-1])
+                if self.fail_first and len(self.urls) == 1:
+                    return g.Result(1, '')
+                (kwargs['cwd']/'probe.mp4').write_bytes(b'x')
+                return g.Result(0, '')
+        urls = ['https://a.example/1.mp4', 'https://b.example/2.mp4']
+        with tempfile.TemporaryDirectory() as d:
+            fake = Fake()
+            with contextlib.redirect_stderr(io.StringIO()):
+                g.probe(dict(CONFIG, probe_url=urls), fake, RecordingNet(), Path(d))
+            self.assertEqual(sorted(fake.urls), sorted(urls))
+            self.assertFalse((Path(d)/'probe.mp4').exists())
+            # Ein einzelner Text bleibt gueltig.
+            fake = Fake(fail_first=False)
+            with tempfile.TemporaryDirectory() as d:
+                g.probe(dict(CONFIG, probe_url=urls[0]), fake, RecordingNet(), Path(d))
+                self.assertEqual(fake.urls, [urls[0]])
+
     def test_postcheck_blocks_publication(self):
         net = RecordingNet(fail_on=1)   # erster Pruefpunkt hier = Nachpruefung (probe/transfer sind ersetzt)
         with tempfile.TemporaryDirectory() as d:
@@ -577,13 +601,18 @@ class TestCore(unittest.TestCase):
             self.assertEqual(args[args.index('--referer')+1], 'https://voe.sx/')
             self.assertEqual(args[args.index('--user-agent')+1], g.UA)
 
-    def test_voe_fixture_and_redirect_restriction(self):
+    def test_voe_fixture_and_new_mirror_acceptance(self):
         page = '<html><meta property="og:title" content="Watch Grüße.mp4 | VOE"><script>sources = {"mp4":"https://cdn.example/film.mp4?token=abc"}</script></html>'
         result = voe.parse_page(page, 'https://voe.sx/e/abc')
         self.assertEqual(result['title'], 'Watch Grüße.mp4 | VOE')
         self.assertIn('token=abc', result['url'])
-        with self.assertRaises(ValueError):
-            voe.allowed_page('https://evil.example/e/a', ['voe.sx'])
+        with patch.object(voe, 'public_host', return_value=['93.184.216.34']):
+            self.assertEqual(voe.allowed_page('https://neu.example/e/a', ['voe.sx']),
+                             'https://neu.example/e/a')
+        for url in ('https://neu.example/werbung/a', 'http://neu.example/e/a',
+                    'https://neu.example:8443/e/a', 'https://neu.example/e/a?x=1'):
+            with self.assertRaises(ValueError):
+                voe.allowed_page(url, ['voe.sx'])
 
     def test_voe_listed_host_with_private_address_is_refused(self):
         """resolve() und der Redirect-Handler pruefen auch konfigurierte Hosts per DNS (kein Loopback/Heimnetz)."""
@@ -666,6 +695,15 @@ class TestCore(unittest.TestCase):
         with patch.object(voe.urllib.request, 'build_opener', return_value=self._redirect_opener(chain, seen)):
             self.assertEqual(voe.follow('https://mediathek.example/go/17', hosts, checked.append), 'https://voe.sx/abc')
         self.assertEqual(checked, ['mediathek.example', 'mediathek.example'])
+        self.assertTrue(all(ref is None and cookie is None for _, ref, cookie in seen))
+
+    def test_follow_redirect_chain_to_new_voe_mirror(self):
+        chain = {'https://mediathek.example/go/17': (302, 'https://neu.example/e/abc')}
+        seen, checked = [], []
+        with patch.object(voe.urllib.request, 'build_opener', return_value=self._redirect_opener(chain, seen)),              patch.object(voe, 'public_host', return_value=['93.184.216.34']):
+            self.assertEqual(voe.follow('https://mediathek.example/go/17', ['voe.sx'], checked.append),
+                             'https://neu.example/e/abc')
+        self.assertEqual(checked, ['mediathek.example'])
         self.assertTrue(all(ref is None and cookie is None for _, ref, cookie in seen))
 
     def test_follow_refuses_unsafe_targets(self):

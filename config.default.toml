@@ -19,8 +19,16 @@ blocked_orgs = ["Deutsche Telekom", "Vodafone", "1&1", "Telefónica", "Unitymedi
 # wie am.i.mullvad.net / ipapi.co sie melden. Proton nutzt u. a. diese Namen.
 allowed_patterns = ["Proton", "M247", "Datacamp", "WorldStream"]
 
-# Kleine, frei verfuegbare Testdatei fuer den Probe-Download vor jedem echten Download.
-probe_url = "https://download.samplelib.com/mp4/sample-5s.mp4"
+# Kleine, frei verfuegbare Testdateien fuer den Probe-Download vor jedem echten Download.
+# Vor jedem Download wird eine zufaellige Adresse gewaehlt; ist sie nicht erreichbar, kommen die anderen
+# als Ausweichadressen an die Reihe. Erst wenn alle scheitern, bricht die Probe ab.
+# Ein einzelner Text (probe_url = "https://...") geht weiterhin.
+probe_url = [
+    "https://www.w3schools.com/html/mov_bbb.mp4",
+    "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+    "https://test-videos.co.uk/vids/bigbuckbunny/mp4/h264/360/Big_Buck_Bunny_360_10s_1MB.mp4",
+    "https://filesamples.com/samples/video/mp4/sample_640x360.mp4",
+]
 download_timeout_sec = 3600
 
 # VOE drosselt pro Verbindung: direkte VOE-Videodateien werden in Stuecken ueber so viele Verbindungen gleichzeitig
@@ -29,10 +37,9 @@ download_timeout_sec = 3600
 # Vorgabe 27 = ca. 10 MB/s. Fehlt diese Zeile in einer aelteren config.toml, gilt 27.
 voe_connections = 27
 
-# VOE leitet auf wechselnde Spiegel-Domains weiter. Meldet Quite Safe Grab
-# "VOE-Aufloesung fehlgeschlagen", ist oft ein neuer Host hinzugekommen: hier ergaenzen (siehe README).
-# Liste nach ResolveURL (plugins/voesx.py, Stand November 2026) ohne Portale, die VOE nur einbetten
-# (kinoger.ru, ogladaj.me, smoki.cc): jeder Link auf einer Domain hier gilt als VOE-Link.
+# VOE leitet auf wechselnde Spiegel-Domains weiter. Neue Spiegel werden automatisch akzeptiert,
+# wenn sie HTTPS/443, eine oeffentliche Adresse und ein VOE-Pfadmuster (/e/<id> oder /<id>) haben.
+# Die Liste ist die Startliste bekannter Domains; jeder Link auf einer Domain hier gilt als VOE-Link.
 voe_hosts = ["voe.sx", "susanexpectcare.com", "shannoncoldalready.com", "caseyseemavoid.com", "voe-unblock.com", "voe-unblock.net", "voeunblock.com", "un-block-voe.net", "voeunbl0ck.com", "voeunblck.com", "voeunblk.com", "voe-un-block.com", "jonathansociallike.com", "voeun-block.net", "v-o-e-unblock.com", "edwardarriveoften.com", "nathanfromsubject.com", "audaciousdefaulthouse.com", "launchreliantcleaverriver.com", "kennethofficialitem.com", "reputationsheriffkennethsand.com", "fittingcentermondaysunday.com", "lukecomparetwo.com", "housecardsummerbutton.com", "fraudclatterflyingcar.com", "wolfdyslectic.com", "bigclatterhomesguideservice.com", "uptodatefinishconferenceroom.com", "jayservicestuff.com", "realfinanceblogcenter.com", "tinycat-voe-fashion.com", "35volitantplimsoles5.com", "20demidistance9elongations.com", "telyn610zoanthropy.com", "toxitabellaeatrebates306.com", "greaseball6eventual20.com", "745mingiestblissfully.com", "19turanosephantasia.com", "30sensualizeexpression.com", "321naturelikefurfuroid.com", "449unceremoniousnasoseptal.com", "guidon40hyporadius9.com", "cyamidpulverulence530.com", "boonlessbestselling244.com", "antecoxalbobbing1010.com", "matriculant401merited.com", "scatch176duplicities.com", "availedsmallest.com", "counterclockwisejacky.com", "simpulumlamerop.com", "paulkitchendark.com", "metagnathtuggers.com", "gamoneinterrupted.com", "chromotypic.com", "crownmakermacaronicism.com", "generatesnitrosate.com", "yodelswartlike.com", "figeterpiazine.com", "strawberriesporail.com", "valeronevijao.com", "timberwoodanotia.com", "apinchcaseation.com", "nectareousoverelate.com", "nonesnanking.com", "kathleenmemberhistory.com", "stevenimaginelittle.com", "jamiesamewalk.com", "bradleyviewdoctor.com", "sandrataxeight.com", "graceaddresscommunity.com", "shannonpersonalcost.com", "cindyeyefinal.com", "michaelapplysome.com", "sethniceletter.com", "brucevotewithin.com", "rebeccaneverbase.com", "loriwithinfamily.com", "roberteachfinal.com", "erikcoldperson.com", "jasminetesttry.com", "heatherdiscussionwhen.com", "robertplacespace.com", "alleneconomicmatter.com", "josephseveralconcern.com", "donaldlineelse.com", "lisatrialidea.com", "toddpartneranimal.com", "jamessoundcost.com", "brittneystandardwestern.com", "sandratableother.com", "robertordercharacter.com", "maxfinishseveral.com", "chuckle-tube.com", "kristiesoundsimply.com", "adrianmissionminute.com", "richardsignfish.com", "jennifercertaindevelopment.com", "diananatureforeign.com", "goofy-banana.com", "mariatheserepublican.com", "johnalwayssame.com", "kellywhatcould.com", "jilliandescribecompany.com", "lukesitturn.com", "mikaylaarealike.com", "christopheruntilpoint.com", "walterprettytheir.com", "crystaltreatmenteast.com", "lauradaydo.com", "lancewhosedifficult.com", "dianaavoidthey.com", "jefferycontrolmodel.com", "marissasharecareer.com", "charlestoughrace.com", "ianrequireadult.com", "timmaybealready.com", "jessicayeahcatch.com", "johnbeyondnation.com", "jeanprofessorcentral.com", "juliewomanwish.com", "garylargeavailable.com", "jennifereconomicgive.com", "pamelachangemission.com", "ellenpoliticalfollow.com", "caseyimpactstation.com", "matthewhotelscience.com", "jessicachoosemake.com", "stevenfamilyedge.com", "tracylocalschool.com", "eugenemakedraw.com", "johnfullwonder.com", "katherineschoolphone.com", "jamesbornmain.com", "jeremyparticipantanything.com", "teresapoliticallearn.com", "megankiddifference.com", "claireguessthousand.com", "derricknationtop.com", "jamespatterncamera.com", "ashleyhardat.com", "shanelocaldog.com", "arianathankspecial.com"]
 
 # MixDrop-Spiegel (Links /e/<id> oder /f/<id>). Wechselt Domains wie VOE: neue hier ergaenzen.

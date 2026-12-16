@@ -51,39 +51,34 @@ def no_host_check(host):
     return None
 
 
-def allowed_page(url, hosts, check_host=None):
-    """Nur HTTPS/443 auf einem konfigurierten Host, der zudem nur auf oeffentliche Adressen zeigt
-    (public_host; auch konfigurierte Hosts koennten per DNS auf 127.0.0.1 oder das Heimnetz zeigen).
-    check_host=None heisst public_host (zur Aufrufzeit nachgeschlagen)."""
+def _voe_page_form(url):
+    """Schlichte VOE-Seitenform https://<host>/<id> bzw. /e/<id> (kein Port, keine Anmeldedaten,
+    keine Abfrage, kein Fragment). Neue Spiegel-Domains werden akzeptiert, ohne in voe_hosts zu stehen."""
+    p = urllib.parse.urlsplit(url)
+    return (isinstance(p.hostname, str) and url == f'https://{p.hostname}{p.path}'
+            and HOST_NAME_RE.fullmatch(p.hostname)
+            and re.fullmatch(f'/(?:e/)?{EMBED_ID_RE}/?', p.path))
+
+
+def allowed_page(url, hosts=(), check_host=None):
+    """Nur HTTPS/443 auf oeffentlicher Adresse (public_host; kein Loopback/Heimnetz).
+
+    Steht der Host in voe_hosts, genuegt das; neue VOE-Spiegel muessen zusaetzlich die schlichte
+    VOE-Pfadform (/e/<id> oder /<id>) haben. VOE wechselt die Spiegel-Domains regelmaessig, deshalb
+    wird die Liste nicht mehr als harte Sperre behandelt."""
     valid_url(url)
     p = urllib.parse.urlsplit(url)
-    if not https_443(p) or p.hostname not in hosts:
-        raise ValueError('VOE-Weiterleitung ausserhalb der konfigurierten HTTPS-Hosts')
+    if not https_443(p):
+        raise ValueError('VOE-Weiterleitung nur ueber HTTPS/443')
+    if p.hostname not in hosts and not _voe_page_form(url):
+        raise ValueError('VOE-Weiterleitung ohne gueltiges VOE-Pfadmuster')
     (check_host or public_host)(p.hostname)
     return url
 
 
-class UnknownVoeHost(ValueError):
-    """Eine konfigurierte VOE-Seite leitet auf einen nicht konfigurierten Host weiter (wohl ein neuer Spiegel).
-    Abgebrochen wird trotzdem; der Aufrufer bekommt nur den Hostnamen, damit der Nutzer ihn freigeben kann."""
-    def __init__(self, host):
-        super().__init__('VOE-Weiterleitung auf nicht konfigurierten Host')
-        self.host = host
-
-
-def next_page(url, hosts):
-    """Wie allowed_page fuer das naechste Ziel einer VOE-Seite. Sieht das Ziel wie eine VOE-Seite auf einem
-    neuen Host aus (HTTPS/443, Pfad /e/<id> oder /<id>), wird UnknownVoeHost ausgeloest."""
-    try:
-        return allowed_page(url, hosts)
-    except ValueError:
-        p = urllib.parse.urlsplit(url)
-        # Nur die schlichte Form https://<host>/<id> bzw. /e/<id>: kein Port, keine Anmeldedaten, keine Abfrage.
-        plain = isinstance(p.hostname, str) and url == f'https://{p.hostname}{p.path}'
-        if (plain and p.hostname not in hosts and HOST_NAME_RE.fullmatch(p.hostname)
-                and re.fullmatch(f'/(?:e/)?{EMBED_ID_RE}/?', p.path)):
-            raise UnknownVoeHost(p.hostname) from None
-        raise
+def next_page(url, hosts=()):
+    """Wie allowed_page fuer das naechste Ziel einer VOE-Seite."""
+    return allowed_page(url, hosts)
 
 
 class Redirect(urllib.request.HTTPRedirectHandler):
@@ -191,10 +186,10 @@ def public_host(host):
 
 
 def follow(url, hosts, check_host=public_host):
-    """Folgt echten HTTP-Weiterleitungen (3xx) bis zu einer VOE-Adresse aus hosts.
+    """Folgt echten HTTP-Weiterleitungen (3xx) bis zu einer VOE-Adresse.
 
     Kein JavaScript, keine Cookies, kein Referer, nur HTTPS, hoechstens MAX_HOPS Schritte.
-    Endet die Kette nicht bei einem konfigurierten VOE-Host, wird abgebrochen.
+    Ziel darf eine bekannte Domain aus hosts oder ein neuer VOE-Spiegel mit VOE-Pfadmuster sein.
     """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     for _ in range(MAX_HOPS + 1):
@@ -203,6 +198,9 @@ def follow(url, hosts, check_host=public_host):
         if p.hostname in hosts:
             # DNS-Pruefung des VOE-Hosts uebernimmt resolve() direkt vor dem Abruf (nicht doppelt).
             return allowed_page(url, hosts, no_host_check)
+        if _voe_page_form(url):
+            # Neuer Spiegel: hier einmal pruefen; resolve() prueft vor dem Abruf noch einmal.
+            return allowed_page(url, hosts, check_host)
         if not https_443(p):
             raise ValueError('Weiterleitung nur ueber HTTPS')
         check_host(p.hostname)
@@ -228,11 +226,7 @@ if __name__ == '__main__':
         if urllib.parse.urlsplit(start).hostname not in hosts:
             start = follow(start, hosts)
         print(json.dumps(resolve(start, hosts), ensure_ascii=False))
-    except UnknownVoeHost as exc:
-        # Nur der Hostname (keine Adresse, keine Kennung); grab.py bietet ihn zur Freigabe an.
-        print(f'VOE_UNKNOWN_HOST {exc.host}', file=sys.stderr)
-        sys.exit(4)
     except Exception:
         # Never include the signed address or response body in persistent output.
-        print('VOE_RESOLUTION_FAILED: Aufloesung fehlgeschlagen (Hostliste/Seitenformat/Erreichbarkeit pruefen).', file=sys.stderr)
+        print('VOE_RESOLUTION_FAILED: Aufloesung fehlgeschlagen (Seitenformat/Erreichbarkeit pruefen).', file=sys.stderr)
         sys.exit(4)
