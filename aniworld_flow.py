@@ -63,16 +63,19 @@ def _episode_page(episode_url):
     return aniworld_source.fetch(episode_url.rstrip('/'), referer=base + '/')
 
 
-def episode_candidates(episode_url):
+def episode_candidates(episode_url, seen_names=None):
     """Hoster-Links der Folge, auf die drei unterstuetzten Anbieter begrenzt.
 
     Rueckgabe: {provider_key: /r?t=-URL}; je Anbieter zaehlt der erste deutsche Eintrag.
+    seen_names sammelt optional alle gefundenen Anbieter-Namen (auch nicht unterstuetzte).
     """
     html = _episode_page(episode_url)
     try:
         hosts = aniworld_source.episode_hosts(html, episode_url, 'de')
     except ValueError:
         hosts = aniworld_source.episode_hosts(html, episode_url, None)
+    if seen_names is not None:
+        seen_names.extend(str(host.get('provider') or '') for host in hosts)
     allowed = providers_for(episode_url)
     found = {}
     for host in hosts:
@@ -100,11 +103,10 @@ def compare_episode(episode_url, config, runner, net, work, baseline):
         targets.append((site_key(other), other))
     results = []
     for site, page_url in targets:
+        seen_names = []
         try:
-            candidates = episode_candidates(page_url)
+            candidates = episode_candidates(page_url, seen_names)
         except ValueError as exc:
-            if page_url == episode_url:
-                raise
             rid = f'{site}:none'
             label = f'{SITE_LABELS[site]} · Folge'
             grab.emit('aniworld_provider_start', provider=rid, site=site, label=label)
@@ -119,10 +121,14 @@ def compare_episode(episode_url, config, runner, net, work, baseline):
             rid = f'{site}:none'
             label = f'{SITE_LABELS[site]} · keine Anbieter'
             grab.emit('aniworld_provider_start', provider=rid, site=site, label=label)
+            found_names = sorted({name for name in seen_names if name})
+            message = 'Keine unterstuetzten Anbieter auf dieser Seite gefunden.'
+            if found_names:
+                message += ' Gefunden: ' + ', '.join(found_names) + '.'
             result = {'provider': rid, 'site': site, 'label': label, 'ok': False,
                       'bitrate_kbps': None, 'height': None, 'width': None, 'duration': None,
                       'size_bytes': None, 'hoster_b64': None,
-                      'error': 'Keine unterstuetzten Anbieter auf dieser Seite gefunden.'}
+                      'error': message}
             grab.emit('aniworld_provider', **result)
             results.append(result)
         for key in providers_for(page_url):
