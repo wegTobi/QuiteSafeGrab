@@ -139,6 +139,20 @@ textarea:focus, input:focus, .btn:focus-visible { outline: 2px solid var(--accen
 #add-msg.bad { color: var(--bad); }
 #add-msg.good { color: var(--good); }
 
+/* AniWorld-Bereich kompakt und oben, damit die Linkeingabe nicht verdraengt wird. */
+.aw-card .card-head { margin-bottom: 6px; min-height: 0; }
+.aw-controls { align-items: center; gap: 6px; flex-wrap: nowrap; }
+.aw-controls #aw-term { flex: 1 1 180px; width: auto; min-width: 120px; padding: 6px 8px; }
+.aw-controls label.small { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.aw-controls input[type=number] { width: 4.2em; padding: 5px 6px; }
+.aw-card .btn { padding: 5px 10px; font-size: 13px; }
+.aw-card #aw-msg { margin: 4px 0 0; min-height: 0; }
+.aw-card #aw-msg:empty { display: none; }
+.aw-card .small-head { margin: 8px 0 4px; font-size: 13px; }
+.aw-card .list { max-height: 220px; }
+.aw-card .list li { padding: 5px 0; font-size: 13px; }
+@media (max-width: 720px) { .aw-controls { flex-wrap: wrap; } }
+
 .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
 .empty[hidden] { display: none; }
 .now-title { font-size: 17px; font-weight: 600; margin-bottom: 12px; overflow-wrap: anywhere; }
