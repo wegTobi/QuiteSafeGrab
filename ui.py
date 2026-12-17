@@ -1045,15 +1045,26 @@ def make_handler(state, token, debug=False):
                         raise ValueError
                 except (ValueError, TypeError, UnicodeError):
                     raise ValueError('Der Anbieter-Link ist ungueltig.')
+                do_start = body.get('start', True) is not False
+                existing = next((x for x in s.queue
+                                 if x.get('url') == url and x.get('status') in ('waiting', 'running')), None)
+                if existing is not None:
+                    if do_start:
+                        if s.worker is not None:
+                            s.start_after_preview = True
+                        else:
+                            s.schedule_locked(download=True)
+                    return {'ok': True, 'id': existing['id'], 'duplicate': True}
                 if len(s.queue) >= MAX_QUEUE:
                     raise ValueError('Warteschlange ist voll.')
                 item = {'id': uuid.uuid4().hex[:12], 'url': url, 'name': None, 'status': 'waiting',
                         'added': now(), 'error': None, 'title': None, 'title_state': 'pending'}
                 s.queue.append(item)
-                if s.worker is not None:
-                    s.start_after_preview = True
-                else:
-                    s.schedule_locked(download=True)
+                if do_start:
+                    if s.worker is not None:
+                        s.start_after_preview = True
+                    else:
+                        s.schedule_locked(download=True)
                 return {'ok': True, 'id': item['id']}
             if path == '/api/check':
                 if not s.start_worker('check'):

@@ -481,6 +481,7 @@ function renderTotal(st, d) {
 let awWant = null;      // { season, episode, stage: 'search' | 'show' | 'compare' }
 let awNotice = null;    // { text, bad }
 let awLast = null;      // letzter Aniworld-Zustand fuer den "Folge finden"-Knopf
+let awAutoKey = '';     // verhindert mehrfaches automatisches Einreihen desselben Vergleichs
 
 function awNorm(text) {
   return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -535,6 +536,7 @@ function awCompareEpisode(ep, showName) {
     || (awWant && awWant.show) || '';
   const label = series ? series + ' – ' + part : part;
   awWant = { season: Number(ep.season), episode: Number(ep.episode), show: series, stage: 'compare' };
+  awAutoKey = '';
   awAct('/api/aniworld/compare', { url: ep.url, name: label });
 }
 
@@ -563,7 +565,7 @@ function renderAniworld(st) {
   awLast = aw;
   $('aw-status').textContent = aw.busy
     ? (aw.stage === 'search' ? 'Suche läuft …' : aw.stage === 'episodes' ? 'Folgen werden geladen …'
-      : aw.stage === 'compare' ? 'Bitraten werden geprüft …' : 'läuft …')
+      : aw.stage === 'compare' ? 'Links werden ausgelesen – Bitraten werden geprüft …' : 'läuft …')
     : '';
   const notice = aw.error ? { text: aw.error, bad: true } : awNotice;
   let hint = '';
@@ -663,6 +665,14 @@ function renderAniworld(st) {
   if (best && best.ok) {
     bestBtn.textContent = 'Besten Stream herunterladen (' + (best.label || best.provider) + ')';
     bestBtn.onclick = () => awAct('/api/aniworld/download', { provider: best.provider });
+  }
+  // Bester Stream wird nach dem Vergleich automatisch in die Warteschlange gelegt (Start bleibt manuell).
+  if (aw.best && !aw.busy && aw.episode && !aw.error) {
+    const key = (aw.episode.url || '') + '|' + (aw.episode.name || '') + '|' + aw.best;
+    if (key !== awAutoKey) {
+      awAutoKey = key;
+      awAct('/api/aniworld/download', { provider: aw.best, start: false });
+    }
   }
   $('aw-search').disabled = aw.busy;
   $('aw-go').disabled = aw.busy;

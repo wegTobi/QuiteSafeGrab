@@ -102,10 +102,29 @@ def compare_episode(episode_url, config, runner, net, work, baseline):
     for site, page_url in targets:
         try:
             candidates = episode_candidates(page_url)
-        except ValueError:
+        except ValueError as exc:
             if page_url == episode_url:
                 raise
+            rid = f'{site}:none'
+            label = f'{SITE_LABELS[site]} · Folge'
+            grab.emit('aniworld_provider_start', provider=rid, site=site, label=label)
+            result = {'provider': rid, 'site': site, 'label': label, 'ok': False,
+                      'bitrate_kbps': None, 'height': None, 'width': None, 'duration': None,
+                      'size_bytes': None, 'hoster_b64': None,
+                      'error': f'{SITE_LABELS[site]}: {exc}'}
+            grab.emit('aniworld_provider', **result)
+            results.append(result)
             continue
+        if not candidates:
+            rid = f'{site}:none'
+            label = f'{SITE_LABELS[site]} · keine Anbieter'
+            grab.emit('aniworld_provider_start', provider=rid, site=site, label=label)
+            result = {'provider': rid, 'site': site, 'label': label, 'ok': False,
+                      'bitrate_kbps': None, 'height': None, 'width': None, 'duration': None,
+                      'size_bytes': None, 'hoster_b64': None,
+                      'error': 'Keine unterstuetzten Anbieter auf dieser Seite gefunden.'}
+            grab.emit('aniworld_provider', **result)
+            results.append(result)
         for key in providers_for(page_url):
             if key not in candidates:
                 continue
