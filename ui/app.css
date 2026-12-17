@@ -57,7 +57,9 @@ h2 { font-size: 15px; display: inline; color: var(--text); }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.top-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 560px; min-width: 0; flex-wrap: wrap; }
+.top-right .aw-controls { flex: 1 1 420px; max-width: 720px; min-width: 0; justify-content: flex-end; }
 .brand { display: flex; align-items: center; gap: 12px; }
 .logo { width: 58px; height: 58px; border-radius: 12px; flex: none; display: block; background: #fff; }
 

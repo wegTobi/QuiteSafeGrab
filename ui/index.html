@@ -18,7 +18,17 @@
       <p class="sub">Archiv-Downloader – nur über das VPN</p>
     </div>
   </div>
-  <div id="overall" class="pill unknown" role="status" aria-live="polite">Nicht geprüft</div>
+  <div class="top-right">
+    <div class="row aw-controls">
+      <input id="aw-term" type="text" autocomplete="off" spellcheck="false" maxlength="120"
+             placeholder="Film- oder Serientitel eingeben …" aria-label="Film- oder Serientitel">
+      <label class="small">Staffel <input id="aw-season" type="number" min="1" max="999" step="1" inputmode="numeric" aria-label="Staffel"></label>
+      <label class="small">Folge <input id="aw-episode" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Folge"></label>
+      <button id="aw-search" class="btn" type="button">Suchen</button>
+      <button id="aw-go" class="btn ghost" type="button">Folge finden</button>
+    </div>
+    <div id="overall" class="pill unknown" role="status" aria-live="polite">Nicht geprüft</div>
+  </div>
 </header>
 
 <noscript>
@@ -37,14 +47,6 @@
     <div class="card-head">
       <h2 id="h-aniworld">AniWorld &amp; Serienstream</h2>
       <span id="aw-status" class="muted small"></span>
-    </div>
-    <div class="row aw-controls">
-      <input id="aw-term" type="text" autocomplete="off" spellcheck="false" maxlength="120"
-             placeholder="Film- oder Serientitel eingeben …" aria-label="Film- oder Serientitel">
-      <label class="small">Staffel <input id="aw-season" type="number" min="1" max="999" step="1" inputmode="numeric" aria-label="Staffel"></label>
-      <label class="small">Folge <input id="aw-episode" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Folge"></label>
-      <button id="aw-search" class="btn" type="button">Suchen</button>
-      <button id="aw-go" class="btn ghost" type="button">Folge finden</button>
     </div>
     <p id="aw-msg" class="small" role="status" aria-live="polite"></p>
     <div id="aw-shows-wrap" hidden>
