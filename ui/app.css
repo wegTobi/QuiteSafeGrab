@@ -57,10 +57,10 @@ h2 { font-size: 15px; display: inline; color: var(--text); }
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 
-.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 14px 18px; margin-bottom: 18px; flex-wrap: wrap; }
 .top-right { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1 1 560px; min-width: 0; flex-wrap: wrap; }
-.top-right .aw-controls { flex: 1 1 420px; max-width: 720px; min-width: 0; justify-content: flex-end; }
-.brand { display: flex; align-items: center; gap: 12px; }
+.top-right .aw-controls { flex: 1 1 520px; max-width: 760px; min-width: 0; justify-content: flex-end; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 12px; flex: none; }
 .logo { width: 58px; height: 58px; border-radius: 12px; flex: none; display: block; background: #fff; }
 
 .pill {
@@ -143,17 +143,21 @@ textarea:focus, input:focus, .btn:focus-visible { outline: 2px solid var(--accen
 
 /* AniWorld-Bereich kompakt und oben, damit die Linkeingabe nicht verdraengt wird. */
 .aw-card .card-head { margin-bottom: 6px; min-height: 0; }
-.aw-controls { align-items: center; gap: 6px; flex-wrap: nowrap; }
-.aw-controls #aw-term { flex: 1 1 180px; width: auto; min-width: 120px; padding: 6px 8px; }
-.aw-controls label.small { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.aw-controls input[type=number] { width: 4.2em; padding: 5px 6px; }
+.aw-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.aw-controls #aw-term { flex: 1 1 240px; width: auto; min-width: 170px; height: 34px; padding: 6px 10px; }
+.aw-controls label.small { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 13px; color: var(--muted); }
+.aw-controls input[type=number] { width: 4.2em; height: 34px; padding: 5px 6px; text-align: center; }
+.aw-controls .btn { height: 34px; padding: 0 14px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; }
 .aw-card .btn { padding: 5px 10px; font-size: 13px; }
 .aw-card #aw-msg { margin: 4px 0 0; min-height: 0; }
 .aw-card #aw-msg:empty { display: none; }
 .aw-card .small-head { margin: 8px 0 4px; font-size: 13px; }
 .aw-card .list { max-height: 220px; }
 .aw-card .list li { padding: 5px 0; font-size: 13px; }
-@media (max-width: 720px) { .aw-controls { flex-wrap: wrap; } }
+@media (max-width: 1199px) {
+  .top-right { flex-basis: 100%; justify-content: flex-start; }
+  .top-right .aw-controls { max-width: none; justify-content: flex-start; }
+}
 
 .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
 .empty[hidden] { display: none; }

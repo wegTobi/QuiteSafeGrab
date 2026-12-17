@@ -480,7 +480,7 @@ function renderTotal(st, d) {
 
 let awWant = null;      // { season, episode, stage: 'search' | 'show' | 'compare' }
 let awNotice = null;    // { text, bad }
-let awLast = null;      // letzter Aniworld-Zustand fuer den "Folge finden"-Knopf
+let awLast = null;      // letzter Aniworld-Zustand fuer den "Suchen"-Knopf
 let awAutoKey = '';     // verhindert mehrfaches automatisches Einreihen desselben Vergleichs
 
 function awNorm(text) {
@@ -678,7 +678,6 @@ function renderAniworld(st) {
     }
   }
   $('aw-search').disabled = aw.busy;
-  $('aw-go').disabled = aw.busy;
 }
 
 async function awAct(path, body) {
@@ -783,31 +782,10 @@ function setup() {
     if (parsed.episode) $('aw-episode').value = parsed.episode;
     const term = parsed.term;
     $('aw-term').value = term;
-    if (term.length < 3) {
-      awNotice = { text: 'Suchbegriff braucht mindestens 3 Zeichen.', bad: true };
-      $('aw-msg').textContent = awNotice.text;
-      $('aw-msg').className = 'small bad';
-      return;
-    }
     const target = awReadTarget();
-    awWant = target ? { ...target, show: '', stage: 'search' } : null;
-    awAct('/api/aniworld/search', { term });
-  });
-  $('aw-go').addEventListener('click', () => {
-    const parsed = awParseQuery($('aw-term').value);
-    if (parsed.season) $('aw-season').value = parsed.season;
-    if (parsed.episode) $('aw-episode').value = parsed.episode;
-    const term = parsed.term;
-    $('aw-term').value = term;
-    const target = awReadTarget();
-    if (!target) {
-      awNotice = { text: 'Bitte Staffel und Folge angeben.', bad: true };
-      $('aw-msg').textContent = awNotice.text;
-      $('aw-msg').className = 'small bad';
-      return;
-    }
     const aw = awLast;
-    if (aw && aw.series && aw.series.url) {
+    if (target && aw && aw.series && aw.series.url
+        && awNorm(aw.series.name) === awNorm(term)) {
       awCompareEpisode({ season: target.season, episode: target.episode,
                          url: awEpisodeUrl(aw.series.url, target) }, aw.series.name || '');
       return;
@@ -818,17 +796,17 @@ function setup() {
       $('aw-msg').className = 'small bad';
       return;
     }
-    awWant = { ...target, show: '', stage: 'search' };
+    awWant = target ? { ...target, show: '', stage: 'search' } : null;
     awAct('/api/aniworld/search', { term });
   });
   $('aw-term').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') $('aw-search').click();
   });
   $('aw-season').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') $('aw-go').click();
+    if (e.key === 'Enter') $('aw-search').click();
   });
   $('aw-episode').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') $('aw-go').click();
+    if (e.key === 'Enter') $('aw-search').click();
   });
   $('btn-folder').addEventListener('click', () => act('/api/open-folder'));
   $('banner-close').addEventListener('click', () => act('/api/dismiss'));
