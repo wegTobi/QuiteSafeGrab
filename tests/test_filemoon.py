@@ -206,7 +206,7 @@ class TestTransfer(unittest.TestCase):
         runner = ScriptedRunner([PLAYLIST, self.succeed])
         g.transfer(item, CONFIG, runner, RecordingNet(), self.work, None)
         (argv, stdin), = self.ytdlp_calls(runner)
-        self.assertEqual(stdin, f'--add-headers "Cookie:{COOKIE}"\n')
+        self.assertEqual(stdin, f'--add-headers "Cookie:{COOKIE}"\n{HLS!r}\n')
         for call_argv, _ in runner.calls:
             self.assertNotIn('Geheim', ' '.join(map(str, call_argv)))
         self.assertNotIn('Geheim', ' '.join(map(str, argv)))
@@ -225,7 +225,7 @@ class TestTransfer(unittest.TestCase):
         runner = ScriptedRunner([PLAYLIST, g.Result(1, ''), PLAYLIST, g.Result(1, '')])
         with self.assertRaises(g.Failure):
             g.transfer(item, CONFIG, runner, RecordingNet(), self.work, None)
-        self.assertEqual([stdin for argv, stdin in self.ytdlp_calls(runner)], [f'--add-headers "Cookie:{COOKIE}"\n'] * 2)
+        self.assertEqual([stdin for argv, stdin in self.ytdlp_calls(runner)], [f'--add-headers "Cookie:{COOKIE}"\n{HLS!r}\n'] * 2)
         self.assertIsNone(item.cookie)
 
     def test_playlist_check_sends_cookie_only_to_media_host_via_stdin(self):
@@ -242,13 +242,15 @@ class TestTransfer(unittest.TestCase):
         self.assertNotIn('Geheim', ' '.join(map(str, first_argv + second_argv)))
         self.assertIsNone(item.cookie)
 
-    def test_without_cookie_nothing_changes(self):
-        item = g.Item(name='x', referer='https://mixdrop.co/', media='https://cdn.example/a.mp4')
+    def test_without_cookie_url_only_via_stdin(self):
+        item = g.Item(name='x', referer='https://mixdrop.co/', media='https://cdn.example/a.mp4?sig=geheim')
         runner = ScriptedRunner([self.succeed])
         g.transfer(item, CONFIG, runner, RecordingNet(), self.work, None)
         (argv, stdin), = runner.calls
-        self.assertIsNone(stdin)
-        self.assertNotIn('--config-locations', argv)
+        self.assertEqual(stdin, "'https://cdn.example/a.mp4?sig=geheim'\n")
+        self.assertNotIn('sig=geheim', ' '.join(map(str, argv)))
+        self.assertNotIn('--', argv)
+        self.assertIn('--config-locations', argv)
 
     def test_cookie_for_foreign_media_is_refused_before_any_transfer(self):
         for item in (g.Item(name='x', referer='https://filemoon.org/', media='https://cdn.example/a.m3u8', cookie=COOKIE),

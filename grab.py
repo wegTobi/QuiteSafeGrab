@@ -16,6 +16,7 @@ from pathlib import Path
 import queue
 import random
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -1026,9 +1027,23 @@ NO_URL = object()   # ydl_cmd ohne '--' und Adresse (--load-info-json bringt sie
 
 
 def ydl_cmd(referer, extra, url, first=()):
-    """yt-dlp-Aufruf: Modul, first (schnelle Schalter des ersten Transferversuchs), Grundregeln, extra,
-    zuletzt '--' und url (url=NO_URL bei --load-info-json)."""
-    return YDL + list(first) + ydl_options(referer) + list(extra) + ([] if url is NO_URL else ['--', url])
+    """yt-dlp-Aufruf: Modul, first (schnelle Schalter des ersten Transferversuchs), Grundregeln, extra.
+    Die Adresse geht ueber die Standardeingabe (--config-locations -, siehe ydl_input), nie in die
+    Kommandozeile (Prozessliste). url=NO_URL bei --load-info-json."""
+    extra = list(extra)
+    if url is not NO_URL and '--config-locations' not in extra:
+        extra += ['--config-locations', '-']
+    return YDL + list(first) + ydl_options(referer) + extra
+
+
+def ydl_input(url, config=None):
+    """Konfiguration fuer --config-locations -: vorhandene Optionen (z. B. Cookie) und die Adresse."""
+    text = config or ''
+    if url is not NO_URL:
+        if text and not text.endswith('\n'):
+            text += '\n'
+        text += shlex.quote(url) + '\n'
+    return text or None
 
 
 def origin(url):
@@ -1310,7 +1325,8 @@ def probe_once(url, runner, work):
     output = work / 'probe.mp4'
     try:
         r = runner.run(ydl_cmd(origin(url), ['--force-generic-extractor', '--newline', '--no-continue',
-                               '-o', str(output)], url), timeout=60, live=True, cwd=work)
+                               '-o', str(output)], url), timeout=60, live=True, cwd=work,
+                       input_text=ydl_input(url))
         if r.code != 0 or r.timed_out:
             fail(2, 'PROBE_FAILED', f'Probe fehlgeschlagen: Exit={r.code}, Timeout={r.timed_out}.')
         if not output.is_file() or output.is_symlink() or output.stat().st_size == 0:
@@ -1381,10 +1397,11 @@ def resolve_item(url, manual, config, runner, net, work, baseline):
             return voe_item(info, url, manual)
         net.check('IPv4 vor yt-dlp-Aufloesung', baseline)
     referer, dump = origin(url), ['--skip-download', '--dump-single-json']
-    r = runner.run(ydl_cmd(referer, dump, url), timeout=120, cwd=work)
+    r = runner.run(ydl_cmd(referer, dump, url), timeout=120, cwd=work, input_text=ydl_input(url))
     if r.code and 'Unsupported URL' in r.err + r.out:
         net.check('IPv4 vor Generic-Aufloesung', baseline)
-        r = runner.run(ydl_cmd(referer, dump + ['--force-generic-extractor'], url), timeout=120, cwd=work)
+        r = runner.run(ydl_cmd(referer, dump + ['--force-generic-extractor'], url), timeout=120, cwd=work,
+                       input_text=ydl_input(url))
     if (r.code != 0 or r.timed_out) and parts.scheme == 'https' and not redirect_first:
         # Weiterleitungslink (z. B. einer Mediathek) auf VOE? Nur echte HTTP-Weiterleitungen; Ziel muss
         # eine bekannte VOE-Domain oder ein neuer Spiegel mit VOE-Pfadmuster sein.
@@ -1634,9 +1651,9 @@ def _transfer(item, config, runner, net, work, baseline):
         # (Restrisiko: Server liefert dann eine andere Fassung).
         check_hls(item, manifests, runner, work)
         current = ydl_cmd(item.referer, extra, url, first=fast if not attempt else ())
-        # Standardeingabe nur mit Cookie (Filemoon); sonst bleibt der Aufruf wie bisher.
-        stdin = {'input_text': stdin_config} if stdin_config is not None else {}
-        result = runner.run(current, timeout=config['download_timeout_sec'], live=True, cwd=work, **stdin)
+        # Adresse (und ggf. Cookie) nur ueber die Standardeingabe, nie in der Kommandozeile.
+        result = runner.run(current, timeout=config['download_timeout_sec'], live=True, cwd=work,
+                            input_text=ydl_input(url, stdin_config))
         if result.code == 0 and not result.timed_out:
             try:
                 lines = (work / 'result-path.txt').read_text(encoding='utf-8').splitlines()
@@ -2064,12 +2081,12 @@ def media_profile(item, runner, work):
     info = item.info
     if info is None and item.media:
         extra = ['--skip-download', '--dump-single-json', '--force-generic-extractor']
-        input_text = None
+        stdin_config = None
         if item.cookie is not None:
-            input_text = f'--add-headers "Cookie:{item.cookie}"\n'
+            stdin_config = f'--add-headers "Cookie:{item.cookie}"\n'
             extra += ['--config-locations', '-', '--ffmpeg-location', str(work / 'kein-ffmpeg')]
         r = runner.run(ydl_cmd(item.referer or origin(item.media), extra, item.media),
-                       timeout=120, cwd=work, input_text=input_text)
+                       timeout=120, cwd=work, input_text=ydl_input(item.media, stdin_config))
         if r.code == 0 and not r.timed_out:
             try:
                 info = json.loads(r.out)

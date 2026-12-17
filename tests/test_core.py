@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import sys
 import tempfile
 import time
@@ -418,7 +419,8 @@ class TestCore(unittest.TestCase):
                 self.urls = []
                 self.fail_first = fail_first
             def run(self, args, **kwargs):
-                self.urls.append(args[-1])
+                # Adresse steht in der yt-dlp-Konfiguration auf der Standardeingabe, nicht in argv.
+                self.urls.append(shlex.split(kwargs['input_text'])[-1])
                 if self.fail_first and len(self.urls) == 1:
                     return g.Result(1, '')
                 (kwargs['cwd']/'probe.mp4').write_bytes(b'x')

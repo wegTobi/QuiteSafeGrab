@@ -2337,10 +2337,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "https://kaputt.example/video/2"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://kaputt.example/video/2\n"
     },
     {
      "check": "IPv4 vor Weiterleitungs-Aufloesung",
@@ -2565,10 +2566,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "https://kaputt.example/video/2"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://kaputt.example/video/2\n"
     },
     {
      "check": "IPv4 vor Weiterleitungs-Aufloesung",
@@ -2763,10 +2765,11 @@
       "--no-continue",
       "-o",
       "<WORK>\\probe.mp4",
-      "--",
-      "https://download.samplelib.com/mp4/sample-5s.mp4"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 60
+     "timeout": 60,
+     "input_text": "https://download.samplelib.com/mp4/sample-5s.mp4\n"
     },
     {
      "check": "IPv4 nach Probe",
@@ -2822,10 +2825,11 @@
       "--no-continue",
       "-o",
       "<WORK>\\probe.mp4",
-      "--",
-      "https://download.samplelib.com/mp4/sample-5s.mp4"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 60
+     "timeout": 60,
+     "input_text": "https://download.samplelib.com/mp4/sample-5s.mp4\n"
     }
    ],
    "returns": {
@@ -2893,10 +2897,11 @@
       "after_move:filepath",
       "<WORK>\\result-path.txt",
       "--force-generic-extractor",
-      "--",
-      "https://cdn.example/x.mp4?sig=geheim"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 3600
+     "timeout": 3600,
+     "input_text": "'https://cdn.example/x.mp4?sig=geheim'\n"
     },
     {
      "check": "IPv4 vor kompatiblem Retry",
@@ -2952,10 +2957,11 @@
       "after_move:filepath",
       "<WORK>\\result-path.txt",
       "--force-generic-extractor",
-      "--",
-      "https://cdn.example/x.mp4?sig=geheim"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 3600
+     "timeout": 3600,
+     "input_text": "'https://cdn.example/x.mp4?sig=geheim'\n"
     }
    ],
    "returns": {
@@ -3148,10 +3154,11 @@
       "after_move:filepath",
       "<WORK>\\result-path.txt",
       "--force-generic-extractor",
-      "--",
-      "https://cdn.example/x.mp4?sig=geheim"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 3600
+     "timeout": 3600,
+     "input_text": "'https://cdn.example/x.mp4?sig=geheim'\n"
     },
     {
      "check": "IPv4 vor kompatiblem Retry",
@@ -3207,10 +3214,11 @@
       "after_move:filepath",
       "<WORK>\\result-path.txt",
       "--force-generic-extractor",
-      "--",
-      "https://cdn.example/x.mp4?sig=geheim"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 3600
+     "timeout": 3600,
+     "input_text": "'https://cdn.example/x.mp4?sig=geheim'\n"
     }
    ],
    "raw": "<WORK>\\raw.mp4"
@@ -3509,10 +3517,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "http://plain.example/video"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "http://plain.example/video\n"
     },
     {
      "check": "IPv4 vor Generic-Aufloesung",
@@ -3556,10 +3565,11 @@
       "--skip-download",
       "--dump-single-json",
       "--force-generic-extractor",
-      "--",
-      "http://plain.example/video"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "http://plain.example/video\n"
     }
    ],
    "result": {
@@ -3623,10 +3633,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "https://mediathek.example/kaputt"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://mediathek.example/kaputt\n"
     },
     {
      "check": "IPv4 vor Generic-Aufloesung",
@@ -3670,10 +3681,11 @@
       "--skip-download",
       "--dump-single-json",
       "--force-generic-extractor",
-      "--",
-      "https://mediathek.example/kaputt"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://mediathek.example/kaputt\n"
     }
    ],
    "result": {
@@ -3722,10 +3734,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "https://mediathek.example/redirect/1"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://mediathek.example/redirect/1\n"
     },
     {
      "check": "IPv4 vor Generic-Aufloesung",
@@ -3769,10 +3782,11 @@
       "--skip-download",
       "--dump-single-json",
       "--force-generic-extractor",
-      "--",
-      "https://mediathek.example/redirect/1"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://mediathek.example/redirect/1\n"
     },
     {
      "check": "IPv4 vor Weiterleitungs-Aufloesung",
@@ -4062,10 +4076,11 @@
       "<APP>\\tools",
       "--skip-download",
       "--dump-single-json",
-      "--",
-      "https://site.example/watch/42"
+      "--config-locations",
+      "-"
      ],
-     "timeout": 120
+     "timeout": 120,
+     "input_text": "https://site.example/watch/42\n"
     }
    ],
    "result": {

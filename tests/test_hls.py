@@ -5,6 +5,7 @@ Offline mit Attrappen: ScriptedRunner liefert Playlists (curl --include), public
 import contextlib
 import io
 from pathlib import Path
+import shlex
 import sys
 import unittest
 from unittest.mock import patch
@@ -119,7 +120,8 @@ class HlsTest(unittest.TestCase):
                                  ok(media_playlist('a.ts')), transfer_ok])
         g.transfer(self.item(), CONFIG, runner, net, self.work, '1.1.1.1')
         self.assertEqual(net.calls, ['IPv4 unmittelbar vor Transfer', 'IPv4 vor kompatiblem Retry'])
-        self.assertEqual([stdin_url(c[1]) if c[1] else None for c in runner.calls], [MASTER, None, MASTER, None])
+        self.assertEqual([stdin_url(c[1]) for c in (runner.calls[0], runner.calls[2])], [MASTER, MASTER])
+        self.assertEqual([shlex.split(c[1])[-1] for c in (runner.calls[1], runner.calls[3])], [MASTER, MASTER])
 
     def test_url_only_on_stdin_and_curl_limits(self):
         runner = self.check([ok(media_playlist('a.ts'))])
