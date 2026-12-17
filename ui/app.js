@@ -511,9 +511,12 @@ function awParseQuery(text) {
 }
 
 function awReadTarget() {
-  const season = Number($('aw-season').value);
+  const seasonRaw = $('aw-season').value.trim();
   const episode = Number($('aw-episode').value);
-  if (!Number.isInteger(season) || season < 1 || !Number.isInteger(episode) || episode < 1) return null;
+  if (!Number.isInteger(episode) || episode < 1) return null;
+  const season = seasonRaw === '' ? 1 : Number(seasonRaw);
+  if (!Number.isInteger(season) || season < 1) return null;
+  if (seasonRaw === '') $('aw-season').value = season;   // Staffel leer: Folge 14 = Staffel 1, Folge 14
   return { season, episode };
 }
 
