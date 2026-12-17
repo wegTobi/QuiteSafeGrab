@@ -493,8 +493,16 @@ function awReadTarget() {
   return { season, episode };
 }
 
-function awFindEpisode(aw, want) {
-  return (aw.episodes || []).find((ep) => Number(ep.season) === want.season && Number(ep.episode) === want.episode) || null;
+// Direkt das Linkschema von AniWorld/Serienstream nutzen:
+// https://aniworld.to/anime/<slug>/staffel-<S>/episode-<E>
+// https://serienstream.to/serie/<slug>/staffel-<S>/episode-<E>
+function awEpisodeUrl(showUrl, target) {
+  const u = new URL(showUrl);
+  const base = u.pathname.replace(/\/+$/, '').replace(/\/staffel-\d+(?:\/episode-\d+)?$/, '');
+  u.pathname = base + '/staffel-' + target.season + '/episode-' + target.episode;
+  u.search = '';
+  u.hash = '';
+  return u.toString();
 }
 
 function awCompareEpisode(ep) {
@@ -525,7 +533,11 @@ function renderAniworld(st) {
     btn.type = 'button';
     btn.disabled = aw.busy;
     btn.addEventListener('click', () => {
-      if (awWant) awWant = { ...awWant, stage: 'show' };
+      if (awWant && awWant.season && awWant.episode) {
+        awCompareEpisode({ season: Number(awWant.season), episode: Number(awWant.episode),
+                           url: awEpisodeUrl(show.url, awWant) });
+        return;
+      }
       awAct('/api/aniworld/episodes', { url: show.url, name: show.name || '' });
     });
     li.append(btn);
@@ -539,8 +551,8 @@ function renderAniworld(st) {
       || aw.shows.find((s) => s.site === 'aniworld' && awNorm(s.name) === term)
       || (aw.shows.length === 1 ? aw.shows[0] : null);
     if (exact) {
-      awWant.stage = 'show';
-      awAct('/api/aniworld/episodes', { url: exact.url, name: exact.name || '' });
+      awCompareEpisode({ season: Number(awWant.season), episode: Number(awWant.episode),
+                         url: awEpisodeUrl(exact.url, awWant) });
       return;
     }
   }
@@ -559,18 +571,6 @@ function renderAniworld(st) {
     btn.addEventListener('click', () => awCompareEpisode(ep));
     li.append(btn);
     eps.append(li);
-  }
-  if (awWant && awWant.stage === 'show' && !aw.busy && aw.series && aw.episodes.length) {
-    const ep = awFindEpisode(aw, awWant);
-    if (ep) {
-      awCompareEpisode(ep);
-      return;
-    }
-    const want = awWant;
-    awWant = null;
-    awNotice = { text: 'Staffel ' + want.season + ', Folge ' + want.episode + ' nicht gefunden.', bad: true };
-    $('aw-msg').textContent = awNotice.text;
-    $('aw-msg').className = 'small bad';
   }
 
   const list = $('aw-providers');
@@ -731,18 +731,9 @@ function setup() {
       return;
     }
     const aw = awLast;
-    if (aw && aw.series && aw.episodes && aw.episodes.length) {
-      const ep = awFindEpisode(aw, target);
-      if (ep) awCompareEpisode(ep);
-      else {
-        awNotice = { text: 'Staffel ' + target.season + ', Folge ' + target.episode + ' nicht gefunden.', bad: true };
-        $('aw-msg').textContent = awNotice.text;
-        $('aw-msg').className = 'small bad';
-      }
-      return;
-    }
-    if (aw && aw.series) {
-      awWant = { ...target, stage: 'show' };
+    if (aw && aw.series && aw.series.url) {
+      awCompareEpisode({ season: target.season, episode: target.episode,
+                         url: awEpisodeUrl(aw.series.url, target) });
       return;
     }
     const term = $('aw-term').value.trim();
