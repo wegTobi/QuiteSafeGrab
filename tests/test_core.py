@@ -703,15 +703,15 @@ class TestCore(unittest.TestCase):
         with patch.object(voe.urllib.request, 'build_opener', return_value=self._redirect_opener(chain, seen)),              patch.object(voe, 'public_host', return_value=['93.184.216.34']):
             self.assertEqual(voe.follow('https://mediathek.example/go/17', ['voe.sx'], checked.append),
                              'https://neu.example/e/abc')
-        self.assertEqual(checked, ['mediathek.example'])
+        self.assertEqual(checked, ['mediathek.example', 'neu.example'])
         self.assertTrue(all(ref is None and cookie is None for _, ref, cookie in seen))
 
     def test_follow_refuses_unsafe_targets(self):
         hosts = ['voe.sx']
         cases = [{'https://m.example/a': (200, None)},                              # keine HTTP-Weiterleitung (z. B. JavaScript)
                  {'https://m.example/a': (302, 'http://voe.sx/abc')},               # nur HTTPS
-                 {'https://m.example/a': (302, 'https://other.example/x'),          # Ziel kein VOE-Host
-                  'https://other.example/x': (200, None)}]
+                 {'https://m.example/a': (302, 'https://other.example/werbung/x'),  # Ziel kein VOE-Host/kein VOE-Pfad
+                  'https://other.example/werbung/x': (200, None)}]
         loop = {'https://m.example/a': (302, 'https://m.example/a')}                # Schleife -> zu viele Schritte
         for chain in cases + [loop]:
             with patch.object(voe.urllib.request, 'build_opener', return_value=self._redirect_opener(chain, [])):

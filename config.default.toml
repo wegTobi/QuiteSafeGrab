@@ -61,6 +61,14 @@ doodstream_hosts = ["dood.watch", "doodstream.com", "dood.to", "dood.so", "dood.
 # (nur im Speicher, nur fuer Filemoon-Adressen). Fehlt diese Zeile, gilt die eingebaute Liste.
 filemoon_hosts = ["filemoon.sx", "filemoon.to", "filemoon.org"]
 
+# Firestream-Seiten (Links /e/<id>). Wechselt Domains: neue hier ergaenzen.
+# Fehlt diese Zeile in einer aelteren config.toml, gilt die eingebaute Liste.
+firestream_hosts = ["firestream.to", "firestream.site", "frstream.life"]
+
+# dr0pstream/Dropload (Links /d/<code> oder /e/<code>; Schwesterdomains derselben Seite).
+# Fehlt diese Zeile in einer aelteren config.toml, gilt die eingebaute Liste.
+dr0pstream_hosts = ["dr0pstream.com", "dropload.io", "dropload.co", "dropload.tv", "dropload.pro"]
+
 # Namensmuster (Regex, Gross-/Kleinschreibung egal) des aktiven VPN-Adapters, wie ihn
 # "Get-NetAdapter" in PowerShell zeigt (Proton: "ProtonVPN" bzw. "ProTUN").
 # Leer ([]) = keine Adapterpruefung (der Kill-Switch des VPN-Clients muss dann allein schuetzen).

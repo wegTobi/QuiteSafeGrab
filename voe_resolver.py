@@ -51,13 +51,15 @@ def no_host_check(host):
     return None
 
 
-def _voe_page_form(url):
+def _voe_page_form(url, embed_only=False):
     """Schlichte VOE-Seitenform https://<host>/<id> bzw. /e/<id> (kein Port, keine Anmeldedaten,
-    keine Abfrage, kein Fragment). Neue Spiegel-Domains werden akzeptiert, ohne in voe_hosts zu stehen."""
+    keine Abfrage, kein Fragment). Neue Spiegel-Domains werden akzeptiert, ohne in voe_hosts zu stehen.
+    embed_only: nur /e/<id> (eindeutiger, fuer den Einstieg auf eine unbekannte Domain)."""
     p = urllib.parse.urlsplit(url)
+    path = f'/e/{EMBED_ID_RE}/?' if embed_only else f'/(?:e/)?{EMBED_ID_RE}/?'
     return (isinstance(p.hostname, str) and url == f'https://{p.hostname}{p.path}'
             and HOST_NAME_RE.fullmatch(p.hostname)
-            and re.fullmatch(f'/(?:e/)?{EMBED_ID_RE}/?', p.path))
+            and re.fullmatch(path, p.path))
 
 
 def allowed_page(url, hosts=(), check_host=None):
@@ -192,13 +194,18 @@ def follow(url, hosts, check_host=public_host):
     Ziel darf eine bekannte Domain aus hosts oder ein neuer VOE-Spiegel mit VOE-Pfadmuster sein.
     """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    visited = set()
+    redirected = False
     for _ in range(MAX_HOPS + 1):
         valid_url(url)
+        if url in visited:
+            raise ValueError('VOE-Weiterleitungsschleife')
+        visited.add(url)
         p = urllib.parse.urlsplit(url)
         if p.hostname in hosts:
             # DNS-Pruefung des VOE-Hosts uebernimmt resolve() direkt vor dem Abruf (nicht doppelt).
             return allowed_page(url, hosts, no_host_check)
-        if _voe_page_form(url):
+        if _voe_page_form(url, embed_only=not redirected):
             # Neuer Spiegel: hier einmal pruefen; resolve() prueft vor dem Abruf noch einmal.
             return allowed_page(url, hosts, check_host)
         if not https_443(p):
@@ -214,6 +221,7 @@ def follow(url, hosts, check_host=public_host):
         if code not in (301, 302, 303, 307, 308) or not location:
             raise ValueError('Keine HTTP-Weiterleitung zu VOE (JavaScript-Weiterleitungen werden nicht ausgefuehrt)')
         url = urllib.parse.urljoin(url, location)
+        redirected = True
     raise ValueError('Zu viele Weiterleitungen')
 
 

@@ -305,6 +305,19 @@ class TestEvents(unittest.TestCase):
         self.assertTrue(snap['sizes_enabled'])
         self.assertEqual(snap['size_job'], {'done': 2, 'total': 2})
 
+    def test_size_event_resolution_and_bitrate_are_validated(self):
+        s = make_state(self)
+        items = [{'id': k, 'url': f'https://a.example/{k}', 'status': 'waiting', 'title_state': 'ok'} for k in 'abcd']
+        s.sizes_enabled = True
+        s.queue = list(items)
+        s.size_batch, s.size_job = ui.BatchJob(items, 'size_state'), {'done': 0, 'total': 4}
+        s.handle_size_event({'type': 'size', 'index': 0, 'bytes': 700, 'height': 480, 'kbps': 684})
+        s.handle_size_event({'type': 'size', 'index': 1, 'bytes': 700, 'height': 'hoch', 'kbps': 10 ** 9})
+        s.handle_size_event({'type': 'size', 'index': 2, 'bytes': 700})
+        s.handle_size_event({'type': 'size', 'index': 3, 'bytes': None, 'height': 720, 'kbps': 1000})
+        got = [(i.get('expected_height'), i.get('expected_kbps')) for i in items]
+        self.assertEqual(got, [(480, 684), (None, None), (None, None), (None, None)])   # ohne Groesse keine Zusatzangaben
+
     def test_failed_size_scan_does_not_loop(self):
         s = make_state(self)
         s.sizes_enabled = True

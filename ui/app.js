@@ -8,6 +8,8 @@
 const CALCULATING_AFTER_SEC = 12;   // Titelsuche: erst danach „wird berechnet …“ statt „–“
 const POLL_BUSY_MS = 700;           // Abfrage, solange ein Vorgang läuft
 const POLL_IDLE_MS = 1500;          // Abfrage im Leerlauf
+const WARMUP_SEC = 10;              // Durchschnittsgeschwindigkeit: die ersten Sekunden eines Downloads (Anlauf) zählen nicht
+const AVG_MIN_SPAN_SEC = 3;         // und erst nach so langer Messzeit ab dem Anlaufende wird sie angezeigt
 
 // ---- Zugriffstoken: kommt einmalig im #-Teil der Adresse (der geht nie an den Server); danach nur als Kopfzeile X-QSGrab-Token
 let token = '';
@@ -119,6 +121,8 @@ function duration(sec) {
 // ---- Zustand einmal ableiten, dann zeichnen
 // Zuletzt gemessene Durchschnittsgeschwindigkeit (für Gesamt-Restzeit und Knopftext, auch zwischen Downloads).
 let lastSpeed = null;
+// Messbeginn der Durchschnittsgeschwindigkeit des laufenden Downloads: { key, since, bytes } (Stand am Ende des Anlaufs)
+let avgBase = null;
 function derive(st) {
   const cur = st.current;
   const d = { cur, previewing: st.mode === 'preview', downloading: false, pct: null, avg: null, totalBytes: null,
@@ -128,7 +132,16 @@ function derive(st) {
   d.pct = d.downloading && typeof cur.percent === 'number' ? cur.percent : null;
   d.totalBytes = parseSize(cur.total);
   const since = cur.download_started ? serverNow() - cur.download_started : 0;
-  d.avg = d.downloading && d.pct !== null && d.totalBytes && since > 1 ? d.totalBytes * d.pct / 100 / since : null;
+  // Durchschnitt = Bytes seit Ende des Anlaufs / Zeit seit Ende des Anlaufs. Vorher (und bei einem neuen Download
+  // oder Neustart des Transfers) gilt weiter die zuletzt gemessene Geschwindigkeit (lastSpeed), falls es eine gibt.
+  const done = d.downloading && d.pct !== null && d.totalBytes ? d.totalBytes * d.pct / 100 : null;
+  d.avg = null;
+  if (done !== null) {
+    const key = cur.id + '@' + cur.download_started;
+    if (avgBase && (avgBase.key !== key || done < avgBase.bytes)) avgBase = null;
+    if (!avgBase && since >= WARMUP_SEC) avgBase = { key, since, bytes: done };
+    if (avgBase && since - avgBase.since >= AVG_MIN_SPAN_SEC) d.avg = (done - avgBase.bytes) / (since - avgBase.since);
+  }
   if (d.avg) lastSpeed = d.avg;
   return d;
 }
@@ -372,8 +385,14 @@ function renderQueue(st) {
     const live = item.status === 'running' && st.current && st.current.id === item.id ? parseSize(st.current.total) : null;
     const size = (item.size_state === 'ok' && item.expected_size) || (item.status === 'running' && (item.expected_size || live));
     if (size) sub.append(el('span', 'tag size-tag', bytes(size, size >= 1024 ** 3 ? 1 : 0)));
-    if (item.size_state === 'ok' && item.expected_height) sub.append(el('span', 'tag size-tag', item.expected_height + 'p'));
-    if (item.size_state === 'ok' && item.expected_bitrate_kbps) sub.append(el('span', 'tag size-tag', item.expected_bitrate_kbps + ' kbit/s'));
+    // Auflösung und Bitrate aus der Größenabfrage (nur wenn bekannt); unter 720p in Warnfarbe
+    if (item.size_state === 'ok' && item.expected_height) {
+      sub.append(el('span', 'tag size-tag' + (item.expected_height < 720 ? ' low-res' : ''), item.expected_height + 'p'));
+    }
+    if (item.size_state === 'ok' && item.expected_kbps) {
+      const k = item.expected_kbps;
+      sub.append(el('span', 'tag size-tag', k >= 1000 ? (k / 1000).toFixed(1).replace('.', ',') + ' Mbit/s' : k + ' kbit/s'));
+    }
     main.append(sub);
     if (item.error) main.append(el('div', 'item-err', (item.error.ident ? item.error.ident + ': ' : '') + item.error.message));
     const actions = el('div', 'item-actions');
@@ -455,7 +474,7 @@ function renderTotal(st, d) {
   const span = mins >= 60 ? Math.floor(mins / 60) + ':' + pad(mins % 60) + ' h' : mins + ' Min.';
   out.textContent = (speed ? 'Gesamt: ca. ' + span + ' · ' : 'Gesamt: ') + bytes(total)
     + (speed ? '' : ' – Zeit ab Downloadstart') + (unknown ? ' +?' : '');
-  out.title = (speed ? 'Geschätzt mit der aktuellen Geschwindigkeit (' + speedText(speed) + ').' : 'Die Zeit erscheint, sobald ein Download läuft.')
+  out.title = (speed ? 'Geschätzt mit der Durchschnittsgeschwindigkeit ohne die ersten ' + WARMUP_SEC + ' s Anlauf (' + speedText(speed) + ').' : 'Die Zeit erscheint, sobald ein Download läuft.')
     + (unknown ? ' ' + unknown + ' Größe(n) unbekannt, nicht eingerechnet.' : '');
 }
 
