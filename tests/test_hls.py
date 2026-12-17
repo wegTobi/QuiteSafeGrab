@@ -260,6 +260,16 @@ class HlsTest(unittest.TestCase):
         with self.assertRaises(g.Failure) as caught:
             g.hls_manifests(dict(item, info=many))
         self.assertEqual(caught.exception.ident, 'HLS_TOO_MANY_PLAYLISTS')
+        # Ausgewaehlte Formate (z. B. YouTube: bestes Video + Audio direkt per HTTPS) begrenzen die
+        # Pruefung auf die tatsaechlich gewaehlten Formate; ungenutzte HLS-Alternativen zaehlen nicht.
+        selected = dict(info, requested_formats=[
+            {'url': 'https://cdn.example/v.mp4', 'protocol': 'https'},
+            {'url': 'https://cdn.example/a.m4a', 'protocol': 'https'}])
+        self.assertEqual(g.hls_manifests(dict(item, info=selected)), [])
+        selected_hls = dict(info, requested_formats=[
+            {'url': 'https://cdn.example/v.mp4', 'protocol': 'https'},
+            {'url': 'https://cdn.example/a.m3u8', 'protocol': 'm3u8_native'}])
+        self.assertEqual(g.hls_manifests(dict(item, info=selected_hls)), ['https://cdn.example/a.m3u8'])
 
     def test_info_item_checked_before_ytdlp_and_info_released(self):
         info = {'title': 'T', 'url': 'https://cdn.example/720.m3u8?sig=geheim', 'protocol': 'm3u8_native'}

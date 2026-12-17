@@ -166,7 +166,7 @@ powershell -ExecutionPolicy Bypass -File .\haertung.ps1 -Storage "D:\Quite Safe 
 
 ## Was nicht unterstützt wird
 
-- **YouTube** und andere Seiten, die JavaScript-Ausführung oder eine Anmeldung brauchen: yt-dlp läuft bewusst ohne JavaScript-Laufzeit und ohne Cookies.
+- **YouTube** und andere Seiten, die JavaScript-Ausführung oder eine Anmeldung brauchen: yt-dlp läuft bewusst ohne JavaScript-Laufzeit und ohne Cookies. YouTube-Links über den generischen yt-dlp-Weg werden versucht; verlangt YouTube eine Bot-Prüfung, schlägt die Auflösung fehl.
 - Playlists (nur einzelne Videos).
 
 ## Entwicklung

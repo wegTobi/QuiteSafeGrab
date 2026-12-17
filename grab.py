@@ -1689,7 +1689,10 @@ def hls_manifests(item):
         url = item.media or ''
         return [url] if urllib.parse.urlsplit(url).path.lower().endswith('.m3u8') else []
     urls = []
-    for f in [item.info] + (item.info.get('requested_formats') or []) + (item.info.get('formats') or []):
+    requested = item.info.get('requested_formats')
+    entries = [item.info] + (list(requested) if isinstance(requested, list) and requested
+                             else list(item.info.get('formats') or []))
+    for f in entries:
         if isinstance(f, dict) and str(f.get('protocol') or '').startswith('m3u8'):
             for key in ('url', 'manifest_url'):
                 value = f.get(key)
